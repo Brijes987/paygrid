@@ -1,0 +1,19 @@
+# Local infrastructure for PayGrid. Start with: docker compose -f infra/docker-compose.yml up -d
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: paygrid
+      POSTGRES_PASSWORD: paygrid
+    ports: ["5432:5432"]
+    volumes:
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init.sql
+      - pgdata:/var/lib/postgresql/data
+  redis:
+    image: redis:7
+    ports: ["6379:6379"]
+  kafka:
+    image: apache/kafka:3.8.0
+    ports: ["9092:9092"]
+volumes:
+  pgdata:

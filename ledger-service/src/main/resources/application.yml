@@ -1,0 +1,21 @@
+server:
+  port: 8083
+spring:
+  application:
+    name: ledger-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/ledger_db}
+    username: ${DB_USER:paygrid}
+    password: ${DB_PASSWORD:paygrid}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+paygrid:
+  ledger:
+    fee-bps: 200   # platform fee, 200 basis points = 2%
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
