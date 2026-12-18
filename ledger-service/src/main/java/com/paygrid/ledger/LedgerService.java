@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
+import java.util.function.Consumer;
 
 @Service
 public class LedgerService {
@@ -44,6 +45,16 @@ public class LedgerService {
      * Not @Transactional itself: the unique-reference race is resolved outside the failed transaction.
      */
     public Result post(String reference, String description, List<EntryCommand> commands) {
+        return post(reference, description, commands, created -> { });
+    }
+
+    /**
+     * Same as above, plus a hook that runs INSIDE the posting transaction, right after the entries are written.
+     * Used to add an outbox event, so "money booked" and "event announcing it" commit atomically.
+     * The hook is NOT called when the reference was already posted (a replay): the first posting already did it.
+     */
+    public Result post(String reference, String description, List<EntryCommand> commands,
+                       Consumer<LedgerTransaction> inTransaction) {
         validateBalanced(reference, commands);
         String hash = fingerprint(reference, commands);
 
@@ -54,7 +65,11 @@ public class LedgerService {
 
         for (int attempt = 1; ; attempt++) {
             try {
-                LedgerTransaction created = tx.execute(status -> apply(reference, description, hash, commands));
+                LedgerTransaction created = tx.execute(status -> {
+                    LedgerTransaction posted = apply(reference, description, hash, commands);
+                    inTransaction.accept(posted);
+                    return posted;
+                });
                 return new Result(created, entryRepo.findByTransactionIdOrderByIdAsc(created.getId()), false);
             } catch (DataIntegrityViolationException raced) {
                 // another request with the same reference won; our transaction was rolled back untouched

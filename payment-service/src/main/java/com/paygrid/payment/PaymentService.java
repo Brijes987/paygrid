@@ -1,6 +1,13 @@
 package com.paygrid.payment;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.paygrid.common.PayGridException;
+import com.paygrid.common.events.PaymentCapturedEvent;
+import com.paygrid.common.events.Topics;
+import com.paygrid.outbox.OutboxService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -20,17 +27,24 @@ import java.util.UUID;
 @Service
 public class PaymentService {
 
+    private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
+
     /** replayed = true when an earlier request with the same idempotency key was returned. */
     public record Result(Payment payment, boolean replayed) {}
 
     private final PaymentRepository payments;
     private final PaymentEventRepository events;
+    private final OutboxService outbox;
+    private final ObjectMapper mapper;
     private final TransactionTemplate tx;
 
     public PaymentService(PaymentRepository payments, PaymentEventRepository events,
+                          OutboxService outbox, ObjectMapper mapper,
                           PlatformTransactionManager txManager) {
         this.payments = payments;
         this.events = events;
+        this.outbox = outbox;
+        this.mapper = mapper;
         this.tx = new TransactionTemplate(txManager);
     }
 
@@ -74,7 +88,11 @@ public class PaymentService {
         return new Result(existing, true);
     }
 
-    /** All status changes go through here: validate, apply, audit, all in one transaction. */
+    /**
+     * All status changes go through here: validate, apply, audit, all in one transaction.
+     * When a payment is captured, the PaymentCaptured event is written to the outbox IN THE SAME TRANSACTION,
+     * so "payment is CAPTURED" and "an event announcing it will be published" are one atomic fact.
+     */
     @Transactional
     public Payment transition(UUID merchantId, UUID paymentId, PaymentStatus to, String reason) {
         Payment p = payments.findByIdAndMerchantId(paymentId, merchantId)
@@ -82,7 +100,51 @@ public class PaymentService {
         PaymentStatus from = p.getStatus();
         p.transitionTo(to, reason);
         events.save(new PaymentEvent(p.getId(), from, to, reason));
+
+        if (to == PaymentStatus.CAPTURED) {
+            String id = p.getId().toString();
+            outbox.add(Topics.PAYMENT_EVENTS, id, "Payment", id, "PaymentCaptured",
+                    json(new PaymentCapturedEvent(p.getId(), p.getMerchantId(), p.getAmount(), p.getCurrency())));
+        }
         return p;
+    }
+
+    /** Saga step: the ledger confirmed it booked the capture. Idempotent. */
+    @Transactional
+    public void recordLedgerPosted(UUID merchantId, UUID paymentId, UUID ledgerTransactionId) {
+        Payment p = payments.findByIdAndMerchantId(paymentId, merchantId).orElse(null);
+        if (p == null) {
+            log.warn("LedgerPosted for unknown payment {}", paymentId);
+            return;
+        }
+        String reason = "ledger posted: " + ledgerTransactionId;
+        if (events.existsByPaymentIdAndReason(paymentId, reason)) {
+            return;
+        }
+        events.save(new PaymentEvent(paymentId, p.getStatus(), p.getStatus(), reason));
+    }
+
+    /**
+     * Saga compensation: the ledger could not book a capture, so we undo it by refunding the payment.
+     * Idempotent: a duplicate event, or a payment that is no longer CAPTURED, changes nothing.
+     */
+    @Transactional
+    public void compensateFailedLedgerPosting(UUID merchantId, UUID paymentId, String ledgerReason) {
+        Payment p = payments.findByIdAndMerchantId(paymentId, merchantId).orElse(null);
+        if (p == null) {
+            log.warn("LedgerPostingFailed for unknown payment {}", paymentId);
+            return;
+        }
+        if (p.getStatus() != PaymentStatus.CAPTURED) {
+            log.info("Payment {} is {}, nothing to compensate", paymentId, p.getStatus());
+            return;
+        }
+        String text = "compensation: ledger posting failed - " + (ledgerReason == null ? "" : ledgerReason);
+        if (text.length() > 250) {
+            text = text.substring(0, 250);
+        }
+        transition(merchantId, paymentId, PaymentStatus.REFUNDED, text);
+        log.warn("Payment {} refunded by saga compensation", paymentId);
     }
 
     @Transactional(readOnly = true)
@@ -104,6 +166,14 @@ public class PaymentService {
         return status == null
                 ? payments.findByMerchantId(merchantId, pageable)
                 : payments.findByMerchantIdAndStatus(merchantId, status, pageable);
+    }
+
+    private String json(Object event) {
+        try {
+            return mapper.writeValueAsString(event);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Could not serialize event", e);
+        }
     }
 
     private static String fingerprint(UUID merchantId, long amount, String currency, String description) {

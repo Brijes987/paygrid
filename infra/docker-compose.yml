@@ -15,5 +15,8 @@ services:
   kafka:
     image: apache/kafka:3.8.0
     ports: ["9092:9092"]
+    environment:
+      # keep memory small so it fits next to Postgres on a modest Docker Desktop VM
+      KAFKA_HEAP_OPTS: "-Xmx384m -Xms256m"
 volumes:
   pgdata:

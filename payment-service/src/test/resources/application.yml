@@ -10,3 +10,9 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+paygrid:
+  outbox:
+    relay-enabled: false      # tests call the relay by hand
+  kafka:
+    listener-enabled: false   # no broker in unit tests
+    topics-enabled: false

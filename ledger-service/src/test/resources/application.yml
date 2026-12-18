@@ -13,3 +13,9 @@ spring:
 paygrid:
   ledger:
     fee-bps: 200
+    max-capture-amount: 10000000
+  outbox:
+    relay-enabled: false      # tests inspect the outbox table directly
+  kafka:
+    listener-enabled: false   # no broker in unit tests
+    topics-enabled: false

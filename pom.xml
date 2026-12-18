@@ -17,6 +17,7 @@
 
   <modules>
     <module>paygrid-common</module>
+    <module>paygrid-outbox</module>
     <module>merchant-service</module>
     <module>payment-service</module>
     <module>ledger-service</module>
@@ -31,6 +32,11 @@
       <dependency>
         <groupId>com.paygrid</groupId>
         <artifactId>paygrid-common</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.paygrid</groupId>
+        <artifactId>paygrid-outbox</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>

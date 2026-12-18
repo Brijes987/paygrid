@@ -1,87 +1,90 @@
 # PayGrid - Payment Orchestration & Ledger Platform
 
+A multi-service payments backend built with Java 21 and Spring Boot 3: idempotent payment API with a state
+machine, a double-entry ledger, and an event-driven saga (Kafka + Transactional Outbox) that keeps them consistent.
+
+## Modules
+| Module | Port | What it does |
+|---|---|---|
+| `paygrid-common`   | - | shared error model, event contracts |
+| `paygrid-outbox`   | - | Transactional Outbox library (outbox table, relay, Kafka publisher) |
+| `merchant-service` | 8081 | merchant onboarding, hashed API keys |
+| `payment-service`  | 8082 | payments, state machine, idempotency, optimistic locking, emits `PaymentCaptured` |
+| `ledger-service`   | 8083 | double-entry ledger, ordered locking, books captures, emits `LedgerPosted`/`LedgerPostingFailed` |
+| `infra/`           | - | docker-compose: Postgres, Redis, Kafka |
+
+Design notes: `docs/adr/` (0001 ledger, 0002 outbox + saga).
+
 ## Prerequisites
-- JDK 21 (`java -version`)
-- Maven 3.9+ (`mvn -version`)
-- Docker Desktop (only to run the app against Postgres; NOT needed for tests)
+JDK 21+ (`java -version`), Maven 3.9+ (`mvn -version`). Docker Desktop only to run things live (tests do not need it).
 
-## Contents
-- `paygrid-common`  : shared error model + global exception handler
-- `merchant-service`: merchant onboarding, hashed API keys, key rotation (port 8081)
-- `payment-service` : payments, state machine, idempotency, optimistic locking (port 8082)
-- `ledger-service`  : double-entry ledger, locking, fee split on capture (port 8083)
-- `infra/`          : docker-compose for Postgres, Redis, Kafka
-
-## 1. Run the tests (no Docker needed, uses in-memory H2)
+## 1. Run the tests (no Docker needed)
 ```
 cd paygrid
 mvn clean test
 ```
-Expected: merchant-service `Tests run: 4`, payment-service `Tests run: 16`, ledger-service `Tests run: 17` (4 + 10 + 3), 0 failures, `BUILD SUCCESS`.
-The first run downloads dependencies and takes a few minutes.
+Expected: merchant-service 4, payment-service 27, ledger-service 22 tests, 0 failures, `BUILD SUCCESS`.
 
-## 2. Run the service for real
+## 2. Run everything live
+Start Docker Desktop and wait for "Engine running". If Docker has little memory, give it 3-4 GB (Docker Desktop > Settings > Resources).
+
 ```
+cd paygrid
 docker compose -f infra\docker-compose.yml up -d
-mvn -pl merchant-service -am spring-boot:run
+docker ps
 ```
-In a second cmd window:
+(`down -v` first if you started Postgres before this version: `docker compose -f infra\docker-compose.yml down -v`.)
+
+Build and install all modules once (repeat after code changes):
 ```
-mvn -pl payment-service -am spring-boot:run
+mvn clean install -DskipTests
 ```
-In a third cmd window:
+Then start each service in its own cmd window (from the `paygrid` folder):
 ```
-mvn -pl ledger-service -am spring-boot:run
+mvn -pl merchant-service spring-boot:run
+mvn -pl payment-service spring-boot:run
+mvn -pl ledger-service spring-boot:run
 ```
-(Postgres databases `merchant_db`, `payment_db`, `ledger_db` are created automatically on first start.
-If you started Postgres before, run `docker compose -f infra\docker-compose.yml down -v` first.)
 
 ## 3. Try it (Windows cmd)
-Register a merchant:
+Register a merchant and copy its `id`:
 ```
 curl -X POST http://localhost:8081/api/v1/merchants -H "Content-Type: application/json" -d "{\"name\":\"Acme\",\"email\":\"acme@example.com\"}"
 ```
-Copy the `apiKey` from the response, then authenticate with it:
+Create, authorize and capture a payment (use your merchant id and the payment id from the response):
 ```
-curl -X POST http://localhost:8081/api/v1/merchants/internal/authenticate -H "Content-Type: application/json" -d "{\"apiKey\":\"PASTE_KEY_HERE\"}"
+curl -X POST http://localhost:8082/api/v1/payments -H "X-Merchant-Id: MERCHANT_ID" -H "Idempotency-Key: order-1001" -H "Content-Type: application/json" -d "{\"amount\":49900,\"currency\":\"INR\",\"description\":\"Order 1001\"}"
+curl -X POST http://localhost:8082/api/v1/payments/PAYMENT_ID/authorize -H "X-Merchant-Id: MERCHANT_ID"
+curl -X POST http://localhost:8082/api/v1/payments/PAYMENT_ID/capture -H "X-Merchant-Id: MERCHANT_ID"
 ```
-Health: `curl http://localhost:8081/actuator/health`
+Amounts are minor units: 49900 = Rs 499.00.
 
-### Payments (Step 2)
-Use the merchant `id` from the register response as X-Merchant-Id (the gateway will inject this later).
-Amounts are in minor units: 49900 = Rs 499.00.
+### The saga, happy path
+Wait about a second, then look at both sides. You did not call the ledger: Kafka carried the event.
 ```
-curl -i -X POST http://localhost:8082/api/v1/payments -H "X-Merchant-Id: PASTE_MERCHANT_ID" -H "Idempotency-Key: order-1001" -H "Content-Type: application/json" -d "{\"amount\":49900,\"currency\":\"INR\",\"description\":\"Order 1001\"}"
+curl "http://localhost:8083/api/v1/ledger/accounts?code=MERCHANT:MERCHANT_ID:PAYABLE:INR"
+curl http://localhost:8082/api/v1/payments/PAYMENT_ID/events -H "X-Merchant-Id: MERCHANT_ID"
 ```
-Run the SAME command again: you get 200 and header `Idempotent-Replayed: true`, same payment id (no double charge).
-Change the amount but keep the key: 422 IDEMPOTENCY_KEY_REUSED.
+The merchant's payable balance is 48902 (49900 minus the 2% fee), and the payment's audit trail ends with `ledger posted: ...`.
 
-Move it through its lifecycle (PAYMENT_ID from the response):
+### The saga, compensation
+The ledger refuses captures above 10,000,000 minor units (Rs 100,000). Capture a bigger payment:
 ```
-curl -X POST http://localhost:8082/api/v1/payments/PAYMENT_ID/authorize -H "X-Merchant-Id: PASTE_MERCHANT_ID"
-curl -X POST http://localhost:8082/api/v1/payments/PAYMENT_ID/capture   -H "X-Merchant-Id: PASTE_MERCHANT_ID"
-curl http://localhost:8082/api/v1/payments/PAYMENT_ID/events           -H "X-Merchant-Id: PASTE_MERCHANT_ID"
+curl -X POST http://localhost:8082/api/v1/payments -H "X-Merchant-Id: MERCHANT_ID" -H "Idempotency-Key: big-1" -H "Content-Type: application/json" -d "{\"amount\":20000000,\"currency\":\"INR\"}"
 ```
-Try capture on a brand-new payment: 409 INVALID_TRANSITION.
+Authorize and capture it as above. A few seconds later `GET /payments/PAYMENT_ID` shows status `REFUNDED`, and its
+events end with `compensation: ledger posting failed - CAPTURE_LIMIT_EXCEEDED`.
 
-### Ledger (Step 3)
-Book a captured payment (platform fee is 2%, so 49900 becomes 48902 to the merchant and 998 to the platform):
-```
-curl -i -X POST http://localhost:8083/api/v1/ledger/payments/capture -H "Content-Type: application/json" -d "{\"paymentId\":\"11111111-1111-1111-1111-111111111111\",\"merchantId\":\"PASTE_MERCHANT_ID\",\"amount\":49900,\"currency\":\"INR\"}"
-```
-Run it again: 200 + `Idempotent-Replayed: true`, balances unchanged.
-```
-curl "http://localhost:8083/api/v1/ledger/accounts?code=MERCHANT:PASTE_MERCHANT_ID:PAYABLE:INR"
-curl http://localhost:8083/api/v1/ledger/trial-balance
-curl http://localhost:8083/api/v1/ledger/accounts/ACCOUNT_ID/verify
-```
-Design notes: see `docs/adr/0001-double-entry-ledger.md`.
+### Other things to try
+- Send the same `Idempotency-Key` twice: 200 + `Idempotent-Replayed: true`, same payment.
+- Stop the Kafka container (`docker stop` its id), capture a payment, start Kafka again: the event is delivered late, nothing lost.
+- `curl http://localhost:8083/api/v1/ledger/trial-balance`: debits equal credits.
 
 ## Roadmap
-1. Scaffold + Merchant Service  (done)
-2. Payment Service (state machine, idempotency, optimistic locking)  (done)
-3. Ledger Service (double-entry, concurrency tests)  <- you are here
-4. Kafka + Outbox + Saga
+1. Scaffold + Merchant Service (done)
+2. Payment Service: state machine, idempotency, optimistic locking (done)
+3. Ledger Service: double-entry, concurrency tests (done)
+4. Kafka + Outbox + Saga  <- you are here
 5. API Gateway, routing, Resilience4j, fraud rules, webhooks
 6. Settlement (Spring Batch), reconciliation, observability
-7. Docker/K8s, CI/CD, load tests, docs
+7. Docker/K8s, CI/CD, load tests
