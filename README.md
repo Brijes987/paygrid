@@ -11,9 +11,10 @@ machine, a double-entry ledger, and an event-driven saga (Kafka + Transactional 
 | `merchant-service` | 8081 | merchant onboarding, hashed API keys |
 | `payment-service`  | 8082 | payments, state machine, idempotency, optimistic locking, emits `PaymentCaptured` |
 | `ledger-service`   | 8083 | double-entry ledger, ordered locking, books captures, emits `LedgerPosted`/`LedgerPostingFailed` |
+| `gateway-service`  | 8080 | the only public entry point: API-key auth, trusted identity header, per-merchant rate limit, circuit breakers |
 | `infra/`           | - | docker-compose: Postgres, Redis, Kafka |
 
-Design notes: `docs/adr/` (0001 ledger, 0002 outbox + saga).
+Design notes: `docs/adr/` (0001 ledger, 0002 outbox + saga, 0003 API gateway).
 
 ## Prerequisites
 JDK 21+ (`java -version`), Maven 3.9+ (`mvn -version`). Docker Desktop only to run things live (tests do not need it).
@@ -23,7 +24,8 @@ JDK 21+ (`java -version`), Maven 3.9+ (`mvn -version`). Docker Desktop only to r
 cd paygrid
 mvn clean test
 ```
-Expected: merchant-service 4, payment-service 27, ledger-service 22 tests, 0 failures, `BUILD SUCCESS`.
+Expected: merchant-service 4, payment-service 27, ledger-service 22, gateway-service 19 tests (72 total), 0 failures, `BUILD SUCCESS`.
+The first build downloads Spring Cloud, so it takes a few minutes.
 
 ## 2. Run everything live
 Start Docker Desktop and wait for "Engine running". If Docker has little memory, give it 3-4 GB (Docker Desktop > Settings > Resources).
@@ -44,6 +46,7 @@ Then start each service in its own cmd window (from the `paygrid` folder):
 mvn -pl merchant-service spring-boot:run
 mvn -pl payment-service spring-boot:run
 mvn -pl ledger-service spring-boot:run
+mvn -pl gateway-service spring-boot:run
 ```
 
 ## 3. Try it (Windows cmd)
@@ -80,11 +83,30 @@ events end with `compensation: ledger posting failed - CAPTURE_LIMIT_EXCEEDED`.
 - Stop the Kafka container (`docker stop` its id), capture a payment, start Kafka again: the event is delivered late, nothing lost.
 - `curl http://localhost:8083/api/v1/ledger/trial-balance`: debits equal credits.
 
+## 4. Use it the way a merchant would: through the gateway (port 8080)
+The gateway authenticates your API key, so you no longer send `X-Merchant-Id` yourself.
+```
+curl -X POST http://localhost:8080/api/v1/merchants -H "Content-Type: application/json" -d "{\"name\":\"Acme\",\"email\":\"acme@example.com\"}"
+```
+Copy `apiKey` from the response (it is shown once), then:
+```
+curl -X POST http://localhost:8080/api/v1/payments -H "Authorization: Bearer API_KEY" -H "Idempotency-Key: gw-1" -H "Content-Type: application/json" -d "{\"amount\":49900,\"currency\":\"INR\"}"
+curl http://localhost:8080/api/v1/payments -H "Authorization: Bearer API_KEY"
+```
+Things to try:
+- No key, or a wrong key: `401`. Sending your own `X-Merchant-Id`: ignored, the gateway overwrites it.
+- `curl -X POST http://localhost:8080/api/v1/merchants/internal/authenticate` and `curl http://localhost:8080/api/v1/ledger/trial-balance`: `404`, they are not exposed.
+- Hammer it: a merchant's limit is 50 requests/s, after that `429` with a `Retry-After` header.
+- Stop payment-service and call `/api/v1/payments`: a fast `503 UPSTREAM_UNAVAILABLE` instead of a hang.
+- Rate limit shared across gateways: `docker compose -f infra\docker-compose.yml up -d redis`, then in a new window
+  `set RATE_LIMIT_STORE=redis` and `mvn -pl gateway-service spring-boot:run`.
+
 ## Roadmap
 1. Scaffold + Merchant Service (done)
 2. Payment Service: state machine, idempotency, optimistic locking (done)
 3. Ledger Service: double-entry, concurrency tests (done)
-4. Kafka + Outbox + Saga  <- you are here
-5. API Gateway, routing, Resilience4j, fraud rules, webhooks
-6. Settlement (Spring Batch), reconciliation, observability
-7. Docker/K8s, CI/CD, load tests
+4. Kafka + Outbox + Saga (done)
+5. API Gateway: auth, rate limiting, circuit breakers (done)  <- you are here
+6. Fraud rules, webhooks
+7. Settlement (Spring Batch), reconciliation, observability
+8. Docker/K8s, CI/CD, load tests

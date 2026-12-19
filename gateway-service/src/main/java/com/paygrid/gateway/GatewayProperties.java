@@ -1,0 +1,20 @@
+package com.paygrid.gateway;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+
+import java.time.Duration;
+
+/**
+ * @param rateLimitStore     "memory" (default, one gateway instance) or "redis" (shared across instances)
+ * @param registerRatePerSec per-client-IP limit for the public merchant registration endpoint
+ * @param authCacheTtl       how long a resolved API key is remembered; also the delay before a suspension takes effect
+ */
+@ConfigurationProperties(prefix = "paygrid.gateway")
+public record GatewayProperties(
+        String merchantServiceUrl,
+        String paymentServiceUrl,
+        @DefaultValue("memory") String rateLimitStore,
+        @DefaultValue("5") int registerRatePerSec,
+        @DefaultValue("30s") Duration authCacheTtl) {
+}
