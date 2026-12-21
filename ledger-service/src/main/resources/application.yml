@@ -7,6 +7,11 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/ledger_db}
     username: ${DB_USER:paygrid}
     password: ${DB_PASSWORD:paygrid}
+    hikari:
+      # Docker Desktop can silently drop idle connections; probing every 30s keeps them alive or replaces them
+      keepalive-time: 30000
+      max-lifetime: 600000
+      connection-timeout: 10000
   jpa:
     open-in-view: false
     hibernate:
@@ -30,6 +35,9 @@ paygrid:
   outbox:
     poll-ms: 500
 management:
+  metrics:
+    tags:
+      application: ${spring.application.name}
   endpoints:
     web:
       exposure:

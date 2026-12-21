@@ -1,0 +1,7 @@
+**/target/
+.git/
+.idea/
+*.iml
+settlement-service/data/
+k8s/
+docs/

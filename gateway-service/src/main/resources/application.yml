@@ -9,10 +9,13 @@ spring:
         connect-timeout: 2000
         response-timeout: 15s
 management:
+  metrics:
+    tags:
+      application: ${spring.application.name}
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
   health:
     redis:
       enabled: false   # Redis is optional (only used when rate-limit-store=redis)

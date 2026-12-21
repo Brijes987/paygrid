@@ -14,10 +14,12 @@ machine, a double-entry ledger, and an event-driven saga (Kafka + Transactional 
 | `webhook-service`  | 8084 | merchant webhook endpoints, signed callbacks, retries with backoff, redelivery |
 | `settlement-service` | 8085 | Spring Batch payout job and bank reconciliation job (internal, not behind the gateway) |
 | `gateway-service`  | 8080 | the only public entry point: API-key auth, trusted identity header, per-merchant rate limit, circuit breakers |
-| `infra/`           | - | docker-compose: Postgres, Redis, Kafka |
-| `tools/`           | - | `WebhookReceiver.java`: a fake merchant server for trying webhooks (needs only a JDK) |
+| `infra/`           | - | `docker-compose.yml` (dev: Postgres, Redis, Kafka) and `docker-compose.full.yml` (the whole platform in containers) |
+| `k8s/`             | - | Kubernetes manifests (kustomize) |
+| `.github/`         | - | CI: tests, config validation, image builds |
+| `tools/`           | - | `WebhookReceiver.java` (fake merchant server) and `LoadTest.java` (load + correctness test). Both need only a JDK |
 
-Design notes: `docs/adr/` (0001 ledger, 0002 outbox + saga, 0003 API gateway, 0004 fraud rules + webhooks, 0005 settlement + reconciliation).
+Design notes: `docs/adr/` (0001 ledger, 0002 outbox + saga, 0003 API gateway, 0004 fraud rules + webhooks, 0005 settlement + reconciliation, 0006 deployment + operations).
 
 ## Prerequisites
 JDK 21+ (`java -version`), Maven 3.9+ (`mvn -version`). Docker Desktop only to run things live (tests do not need it).
@@ -160,6 +162,53 @@ curl http://localhost:8085/api/v1/settlement/reconciliations/RUN_ID
 ```
 Running the payout again the same day creates nothing new (idempotent).
 
+## 7. Run everything in Docker
+Stop the small dev stack first (same ports): `docker compose -f infra\docker-compose.yml down`.
+
+**Memory.** Nine containers need more than a default Docker Desktop VM. Give it at least 4 GB: create
+`C:\Users\<you>\.wslconfig` containing
+```
+[wsl2]
+memory=4GB
+```
+then run `wsl --shutdown` and start Docker Desktop again. Build one image at a time so the build does not run out of memory:
+```
+set COMPOSE_PARALLEL_LIMIT=1
+docker compose -f infra\docker-compose.full.yml --profile core up -d --build
+```
+`core` runs merchant, payment, ledger and the gateway. Use `--profile full` to add webhook and settlement, and add
+`--profile observability` for Prometheus on http://localhost:9090. The first build downloads Maven dependencies and is slow;
+later builds reuse a cache. Check progress with `docker compose -f infra\docker-compose.full.yml ps` (wait for `healthy`).
+Only the gateway (8080) is public; ledger (8083) and settlement (8085) are reachable from your machine only. Use section 4's commands against
+http://localhost:8080. Stop with `docker compose -f infra\docker-compose.full.yml --profile full down` (add `-v` to wipe data).
+
+Metrics: every service serves `/actuator/prometheus`; in Prometheus try `http_server_requests_seconds_count`.
+
+## 8. Load test (correctness under pressure, not just speed)
+With the stack running (through the gateway):
+```
+java tools\LoadTest.java --ledger http://localhost:8083
+```
+Options: `--payments 200 --merchants 4 --concurrency 16 --amount 10000 --gateway http://localhost:8080`.
+It prints throughput and p50/p95/p99 latency per call, proves that two simultaneous creates with the same Idempotency-Key
+give one payment, and (with `--ledger`) checks every merchant's ledger balance equals captured payments x (amount - 2% fee).
+In the compose stack the ledger is published on localhost only, so the balance check works there too.
+
+## 9. Kubernetes
+Manifests are in `k8s/`. With a local cluster (Docker Desktop Kubernetes, minikube or kind):
+```
+docker build --build-arg MODULE=gateway-service -t paygrid/gateway-service:0.1.0 .      (repeat for each module)
+kubectl apply -k k8s
+kubectl -n paygrid get pods
+kubectl -n paygrid port-forward svc/gateway-service 8080:8080
+```
+For kind or minikube, load the images into the cluster (`kind load docker-image ...` / `minikube image load ...`).
+Read `docs/adr/0006-deployment-and-operations.md` for what is and is not production-ready.
+
+## 10. CI
+`.github/workflows/ci.yml` runs on every push and pull request: all tests (`mvn verify`, no Docker needed), validation of the
+compose and Kubernetes files, and an image build for each service.
+
 ## Roadmap
 1. Scaffold + Merchant Service (done)
 2. Payment Service: state machine, idempotency, optimistic locking (done)
@@ -167,5 +216,7 @@ Running the payout again the same day creates nothing new (idempotent).
 4. Kafka + Outbox + Saga (done)
 5. API Gateway: auth, rate limiting, circuit breakers (done)
 6. Fraud rules and webhooks (done)
-7. Settlement (Spring Batch) and reconciliation (done)  <- you are here
-8. Docker/K8s, CI/CD, load tests, observability
+7. Settlement (Spring Batch) and reconciliation (done)
+8. Docker, Kubernetes, CI, load test, metrics (done)  <- you are here
+
+Ideas for later: row-locking in the outbox relay so payment/ledger can scale out, distributed tracing, Grafana dashboards, a merchant dashboard UI.
