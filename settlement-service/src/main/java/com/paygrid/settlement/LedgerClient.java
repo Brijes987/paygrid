@@ -32,7 +32,7 @@ public class LedgerClient {
     public LedgerClient(RestClient.Builder builder, SettlementProperties props) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
-        factory.setReadTimeout(5000);
+        factory.setReadTimeout(15000);
         this.client = builder.baseUrl(props.ledgerUrl()).requestFactory(factory).build();
     }
 
@@ -47,7 +47,7 @@ public class LedgerClient {
                     .body(PayableAccount[].class);
             return accounts == null ? List.of() : List.of(accounts);
         } catch (RestClientException e) {
-            throw new LedgerUnavailableException("Could not read payable accounts from the ledger", e);
+            throw new LedgerUnavailableException("Could not read payable accounts from the ledger: " + e.getMessage(), e);
         }
     }
 
@@ -69,7 +69,7 @@ public class LedgerClient {
             String code = m.find() ? m.group(1) : "HTTP_" + e.getStatusCode().value();
             return BookingResult.rejected("ledger refused the payout: " + code);
         } catch (RestClientException e) {
-            throw new LedgerUnavailableException("Ledger unavailable while booking payout " + payoutId, e);
+            throw new LedgerUnavailableException("Ledger unavailable while booking payout " + payoutId + ": " + e.getMessage(), e);
         }
     }
 }
