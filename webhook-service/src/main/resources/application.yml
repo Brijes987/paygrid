@@ -1,0 +1,37 @@
+server:
+  port: 8084
+spring:
+  application:
+    name: webhook-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/webhook_db}
+    username: ${DB_USER:paygrid}
+    password: ${DB_PASSWORD:paygrid}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+    consumer:
+      group-id: webhook-service
+      auto-offset-reset: earliest
+paygrid:
+  webhook:
+    poll-ms: 1000
+    timeout: 5s
+    retry-delays: 10s,30s,2m,10m,1h,6h     # 7 attempts in total: the first, then one per delay
+    # false (the safe default) refuses http:// and URLs that point at private/loopback/link-local addresses,
+    # so a merchant cannot make this service call internal systems (SSRF). Set true only on a dev machine.
+    allow-private-targets: ${WEBHOOK_ALLOW_PRIVATE:false}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus

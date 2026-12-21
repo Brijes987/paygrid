@@ -14,6 +14,7 @@ import java.time.Duration;
 public record GatewayProperties(
         String merchantServiceUrl,
         String paymentServiceUrl,
+        String webhookServiceUrl,
         @DefaultValue("memory") String rateLimitStore,
         @DefaultValue("5") int registerRatePerSec,
         @DefaultValue("30s") Duration authCacheTtl) {

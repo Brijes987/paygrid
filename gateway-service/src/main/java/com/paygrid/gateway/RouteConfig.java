@@ -38,6 +38,11 @@ public class RouteConfig {
                         .filters(f -> f.circuitBreaker(c -> c.setName("payments")
                                 .setFallbackUri("forward:/fallback/payments")))
                         .uri(props.paymentServiceUrl()))
+                // merchants manage their own webhook endpoints and see their own deliveries
+                .route("webhooks", r -> r.path("/api/v1/webhooks/**")
+                        .filters(f -> f.circuitBreaker(c -> c.setName("webhooks")
+                                .setFallbackUri("forward:/fallback/webhooks")))
+                        .uri(props.webhookServiceUrl()))
                 .build();
     }
 

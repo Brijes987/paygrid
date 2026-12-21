@@ -1,0 +1,21 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:webhook;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+paygrid:
+  webhook:
+    dispatcher-enabled: false   # tests call the dispatcher by hand
+    timeout: 2s
+    retry-delays: 0s,0s         # 3 attempts in total, each due immediately
+    allow-private-targets: true # the tests talk to a stub server on 127.0.0.1
+  kafka:
+    listener-enabled: false     # no broker in unit tests
+    topics-enabled: false

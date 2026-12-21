@@ -4,8 +4,13 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.paygrid.common.PayGridException;
 import com.paygrid.common.events.PaymentCapturedEvent;
+import com.paygrid.common.events.PaymentStatusChangedEvent;
 import com.paygrid.common.events.Topics;
 import com.paygrid.outbox.OutboxService;
+import com.paygrid.payment.risk.RiskAssessment;
+import com.paygrid.payment.risk.RiskDecision;
+import com.paygrid.payment.risk.RiskService;
+import com.paygrid.payment.risk.RuleHit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -20,6 +25,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
@@ -32,18 +38,23 @@ public class PaymentService {
     /** replayed = true when an earlier request with the same idempotency key was returned. */
     public record Result(Payment payment, boolean replayed) {}
 
+    /** A stored fraud assessment together with the rules that fired. */
+    public record RiskDetail(RiskAssessment assessment, List<RuleHit> hits) {}
+
     private final PaymentRepository payments;
     private final PaymentEventRepository events;
     private final OutboxService outbox;
+    private final RiskService risk;
     private final ObjectMapper mapper;
     private final TransactionTemplate tx;
 
     public PaymentService(PaymentRepository payments, PaymentEventRepository events,
-                          OutboxService outbox, ObjectMapper mapper,
+                          OutboxService outbox, RiskService risk, ObjectMapper mapper,
                           PlatformTransactionManager txManager) {
         this.payments = payments;
         this.events = events;
         this.outbox = outbox;
+        this.risk = risk;
         this.mapper = mapper;
         this.tx = new TransactionTemplate(txManager);
     }
@@ -90,19 +101,41 @@ public class PaymentService {
 
     /**
      * All status changes go through here: validate, apply, audit, all in one transaction.
-     * When a payment is captured, the PaymentCaptured event is written to the outbox IN THE SAME TRANSACTION,
-     * so "payment is CAPTURED" and "an event announcing it will be published" are one atomic fact.
+     *
+     * Two kinds of event are written to the outbox IN THE SAME TRANSACTION as the status change, so "the payment is
+     * now X" and "an event announcing X will be published" are one atomic fact:
+     *  - PaymentStatusChanged on every transition (the webhook service turns these into merchant callbacks),
+     *  - PaymentCaptured when a payment is captured (the ledger books it).
+     *
+     * Authorizing a new payment first runs the fraud rules. A DECLINE verdict turns the requested AUTHORIZED into
+     * FAILED, so the merchant gets a clear answer and the payment can never be captured.
      */
     @Transactional
     public Payment transition(UUID merchantId, UUID paymentId, PaymentStatus to, String reason) {
         Payment p = payments.findByIdAndMerchantId(paymentId, merchantId)
                 .orElseThrow(() -> PayGridException.notFound("Payment"));
         PaymentStatus from = p.getStatus();
-        p.transitionTo(to, reason);
-        events.save(new PaymentEvent(p.getId(), from, to, reason));
+        PaymentStatus target = to;
+        String effectiveReason = reason;
 
-        if (to == PaymentStatus.CAPTURED) {
-            String id = p.getId().toString();
+        if (from == PaymentStatus.CREATED && to == PaymentStatus.AUTHORIZED) {
+            var outcome = risk.assess(p);
+            if (outcome.assessment().getDecision() == RiskDecision.DECLINE) {
+                target = PaymentStatus.FAILED;
+                effectiveReason = outcome.declineReason();
+                log.warn("Payment {} declined by fraud rules: {}", paymentId, effectiveReason);
+            }
+        }
+
+        p.transitionTo(target, effectiveReason);
+        events.save(new PaymentEvent(p.getId(), from, target, effectiveReason));
+
+        String id = p.getId().toString();
+        outbox.add(Topics.PAYMENT_STATUS, id, "Payment", id, "PaymentStatusChanged",
+                json(PaymentStatusChangedEvent.of(p.getId(), p.getMerchantId(), target.name(), p.getAmount(),
+                        p.getCurrency(), effectiveReason, Instant.now())));
+
+        if (target == PaymentStatus.CAPTURED) {
             outbox.add(Topics.PAYMENT_EVENTS, id, "Payment", id, "PaymentCaptured",
                     json(new PaymentCapturedEvent(p.getId(), p.getMerchantId(), p.getAmount(), p.getCurrency())));
         }
@@ -151,6 +184,14 @@ public class PaymentService {
     public Payment get(UUID merchantId, UUID paymentId) {
         return payments.findByIdAndMerchantId(paymentId, merchantId)
                 .orElseThrow(() -> PayGridException.notFound("Payment"));
+    }
+
+    @Transactional(readOnly = true)
+    public RiskDetail riskOf(UUID merchantId, UUID paymentId) {
+        get(merchantId, paymentId); // enforces tenant isolation
+        RiskAssessment assessment = risk.find(paymentId)
+                .orElseThrow(() -> PayGridException.notFound("Risk assessment"));
+        return new RiskDetail(assessment, risk.hitsOf(assessment));
     }
 
     @Transactional(readOnly = true)

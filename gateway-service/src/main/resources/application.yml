@@ -20,6 +20,7 @@ paygrid:
   gateway:
     merchant-service-url: ${MERCHANT_SERVICE_URL:http://localhost:8081}
     payment-service-url: ${PAYMENT_SERVICE_URL:http://localhost:8082}
+    webhook-service-url: ${WEBHOOK_SERVICE_URL:http://localhost:8084}
     rate-limit-store: ${RATE_LIMIT_STORE:memory}
     register-rate-per-sec: 5
     auth-cache-ttl: 30s

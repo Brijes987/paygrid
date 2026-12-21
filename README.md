@@ -9,12 +9,14 @@ machine, a double-entry ledger, and an event-driven saga (Kafka + Transactional 
 | `paygrid-common`   | - | shared error model, event contracts |
 | `paygrid-outbox`   | - | Transactional Outbox library (outbox table, relay, Kafka publisher) |
 | `merchant-service` | 8081 | merchant onboarding, hashed API keys |
-| `payment-service`  | 8082 | payments, state machine, idempotency, optimistic locking, emits `PaymentCaptured` |
+| `payment-service`  | 8082 | payments, state machine, idempotency, optimistic locking, fraud rules, emits `PaymentCaptured` and a status event per transition |
 | `ledger-service`   | 8083 | double-entry ledger, ordered locking, books captures, emits `LedgerPosted`/`LedgerPostingFailed` |
+| `webhook-service`  | 8084 | merchant webhook endpoints, signed callbacks, retries with backoff, redelivery |
 | `gateway-service`  | 8080 | the only public entry point: API-key auth, trusted identity header, per-merchant rate limit, circuit breakers |
 | `infra/`           | - | docker-compose: Postgres, Redis, Kafka |
+| `tools/`           | - | `WebhookReceiver.java`: a fake merchant server for trying webhooks (needs only a JDK) |
 
-Design notes: `docs/adr/` (0001 ledger, 0002 outbox + saga, 0003 API gateway).
+Design notes: `docs/adr/` (0001 ledger, 0002 outbox + saga, 0003 API gateway, 0004 fraud rules + webhooks).
 
 ## Prerequisites
 JDK 21+ (`java -version`), Maven 3.9+ (`mvn -version`). Docker Desktop only to run things live (tests do not need it).
@@ -24,7 +26,7 @@ JDK 21+ (`java -version`), Maven 3.9+ (`mvn -version`). Docker Desktop only to r
 cd paygrid
 mvn clean test
 ```
-Expected: merchant-service 4, payment-service 27, ledger-service 22, gateway-service 19 tests (72 total), 0 failures, `BUILD SUCCESS`.
+Expected: merchant-service 4, payment-service 45, ledger-service 22, webhook-service 24, gateway-service 20 tests (115 total), 0 failures, `BUILD SUCCESS`.
 The first build downloads Spring Cloud, so it takes a few minutes.
 
 ## 2. Run everything live
@@ -46,8 +48,16 @@ Then start each service in its own cmd window (from the `paygrid` folder):
 mvn -pl merchant-service spring-boot:run
 mvn -pl payment-service spring-boot:run
 mvn -pl ledger-service spring-boot:run
+mvn -pl webhook-service spring-boot:run
 mvn -pl gateway-service spring-boot:run
 ```
+`webhook-service` needs its own database. A fresh `docker compose ... up` creates it. If your Postgres container already
+existed, create it once by hand:
+```
+docker exec infra-postgres-1 psql -U paygrid -c "CREATE DATABASE webhook_db"
+```
+To call a receiver on your own machine (like the demo below), start the webhook service with
+`set WEBHOOK_ALLOW_PRIVATE=true` first. By default it refuses http:// and private addresses.
 
 ## 3. Try it (Windows cmd)
 Register a merchant and copy its `id`:
@@ -101,12 +111,43 @@ Things to try:
 - Rate limit shared across gateways: `docker compose -f infra\docker-compose.yml up -d redis`, then in a new window
   `set RATE_LIMIT_STORE=redis` and `mvn -pl gateway-service spring-boot:run`.
 
+## 5. Fraud rules and webhooks (through the gateway)
+Use the `API_KEY` from section 4.
+
+**A payment the fraud rules decline.** Make a few small payments so the merchant has a history, then ask for a huge one:
+```
+for /L %i in (1,1,6) do curl -s -X POST http://localhost:8080/api/v1/payments -H "Authorization: Bearer API_KEY" -H "Idempotency-Key: small-%i" -H "Content-Type: application/json" -d "{\"amount\":1000,\"currency\":\"INR\"}"
+curl -X POST http://localhost:8080/api/v1/payments -H "Authorization: Bearer API_KEY" -H "Idempotency-Key: huge-1" -H "Content-Type: application/json" -d "{\"amount\":6000000,\"currency\":\"INR\"}"
+curl -X POST http://localhost:8080/api/v1/payments/PAYMENT_ID/authorize -H "Authorization: Bearer API_KEY"
+curl http://localhost:8080/api/v1/payments/PAYMENT_ID/risk -H "Authorization: Bearer API_KEY"
+```
+The authorize answer has `"status":"FAILED"` and `fraud declined: score 75 [HIGH_AMOUNT, AMOUNT_SPIKE]`; `/risk` lists
+each rule that fired. Capturing it afterwards is refused. (6,000,000 is under the ledger's own 10,000,000 limit, so it is the
+fraud rules that stop it, not the ledger.)
+
+**Webhooks.** Register where PayGrid should call you. The `secret` appears only in this answer, so copy it:
+```
+curl -X POST http://localhost:8080/api/v1/webhooks/endpoints -H "Authorization: Bearer API_KEY" -H "Content-Type: application/json" -d "{\"url\":\"http://localhost:9000/hook\"}"
+```
+In a new cmd window, start the fake merchant server. The `2` makes it answer 500 to the first two calls, so you can watch retries:
+```
+cd C:\Users\HP\Desktop\paygrid\paygrid
+java tools\WebhookReceiver.java 9000 WHSEC_SECRET 2
+```
+Now create, authorize and capture a payment as in section 4. The receiver prints each call, whether the signature is
+`VALID`, and the retries (about 10 s, then 30 s after a failure). See every delivery and its state:
+```
+curl http://localhost:8080/api/v1/webhooks/deliveries -H "Authorization: Bearer API_KEY"
+```
+If a delivery runs out of attempts it shows `FAILED`; `POST /api/v1/webhooks/deliveries/DELIVERY_ID/redeliver` queues it again.
+Capture a 20,000,000 payment to see the saga in webhooks: a `payment.captured` call, then `payment.refunded` a moment later.
+
 ## Roadmap
 1. Scaffold + Merchant Service (done)
 2. Payment Service: state machine, idempotency, optimistic locking (done)
 3. Ledger Service: double-entry, concurrency tests (done)
 4. Kafka + Outbox + Saga (done)
-5. API Gateway: auth, rate limiting, circuit breakers (done)  <- you are here
-6. Fraud rules, webhooks
+5. API Gateway: auth, rate limiting, circuit breakers (done)
+6. Fraud rules and webhooks (done)  <- you are here
 7. Settlement (Spring Batch), reconciliation, observability
 8. Docker/K8s, CI/CD, load tests

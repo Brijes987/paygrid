@@ -31,8 +31,17 @@ class PaymentOutboxTest {
         return id;
     }
 
-    private List<OutboxEvent> eventsOf(UUID paymentId) {
+    /** Every outbox row of this payment: one PaymentStatusChanged per transition, plus PaymentCaptured. */
+    private List<OutboxEvent> allEventsOf(UUID paymentId) {
         return outbox.findByAggregateIdOrderByIdAsc(paymentId.toString());
+    }
+
+    private List<OutboxEvent> eventsOf(UUID paymentId) {
+        return allEventsOf(paymentId).stream().filter(e -> e.getEventType().equals("PaymentCaptured")).toList();
+    }
+
+    private List<OutboxEvent> statusEventsOf(UUID paymentId) {
+        return allEventsOf(paymentId).stream().filter(e -> e.getEventType().equals("PaymentStatusChanged")).toList();
     }
 
     /** Other tests also leave pending events behind; flush them so this test sees only its own. */
@@ -44,12 +53,12 @@ class PaymentOutboxTest {
     }
 
     @Test
-    void capturingWritesExactlyOneOutboxEventAlongsideTheStatusChange() {
+    void capturingWritesExactlyOneCapturedEventAlongsideTheStatusChange() {
         UUID merchant = UUID.randomUUID();
         UUID id = capturedPayment(merchant);
 
         List<OutboxEvent> events = eventsOf(id);
-        assertEquals(1, events.size(), "authorize emits nothing, capture emits one event");
+        assertEquals(1, events.size(), "capture emits exactly one PaymentCaptured event");
         OutboxEvent e = events.get(0);
         assertEquals("PaymentCaptured", e.getEventType());
         assertEquals("payment.events", e.getTopic());
@@ -60,12 +69,26 @@ class PaymentOutboxTest {
     }
 
     @Test
+    void everyTransitionAnnouncesItselfOnThePaymentStatusTopic() {
+        UUID merchant = UUID.randomUUID();
+        UUID id = capturedPayment(merchant);
+
+        List<OutboxEvent> status = statusEventsOf(id);
+        assertEquals(2, status.size(), "one event for AUTHORIZED, one for CAPTURED");
+        assertTrue(status.stream().allMatch(e -> e.getTopic().equals("payment.status")));
+        assertTrue(status.stream().allMatch(e -> e.getEventKey().equals(id.toString())));
+        assertTrue(status.get(0).getPayload().contains("payment.authorized"));
+        assertTrue(status.get(1).getPayload().contains("payment.captured"));
+        assertTrue(status.get(1).getPayload().contains("25000"));
+    }
+
+    @Test
     void anIllegalTransitionEmitsNothing() {
         UUID merchant = UUID.randomUUID();
         UUID id = service.create(merchant, "k-" + UUID.randomUUID(), 100, "INR", null).payment().getId();
 
         assertThrows(Exception.class, () -> service.transition(merchant, id, PaymentStatus.CAPTURED, null));
-        assertTrue(eventsOf(id).isEmpty());
+        assertTrue(allEventsOf(id).isEmpty());
     }
 
     @Test
@@ -75,17 +98,18 @@ class PaymentOutboxTest {
         UUID merchant = UUID.randomUUID();
         UUID id = capturedPayment(merchant);
 
-        assertEquals(1, relay.publishPending());
+        assertEquals(3, relay.publishPending(), "authorized + captured status events, and PaymentCaptured");
 
-        assertEquals(1, publisher.sent.size());
-        RecordingPublisher.Sent sent = publisher.sent.get(0);
-        assertEquals("payment.events", sent.topic());
-        assertEquals(id.toString(), sent.key());
-        assertEquals("PaymentCaptured", sent.eventType());
-        assertNotNull(eventsOf(id).get(0).getPublishedAt());
+        assertEquals(3, publisher.sent.size());
+        RecordingPublisher.Sent captured = publisher.sent.stream()
+                .filter(x -> x.eventType().equals("PaymentCaptured")).findFirst().orElseThrow();
+        assertEquals("payment.events", captured.topic());
+        assertEquals(id.toString(), captured.key());
+        assertEquals(2, publisher.sent.stream().filter(x -> x.topic().equals("payment.status")).count());
+        assertTrue(allEventsOf(id).stream().allMatch(e -> e.getPublishedAt() != null));
 
         assertEquals(0, relay.publishPending(), "nothing left to publish");
-        assertEquals(1, publisher.sent.size(), "and nothing is sent twice");
+        assertEquals(3, publisher.sent.size(), "and nothing is sent twice");
     }
 
     @Test
@@ -96,14 +120,14 @@ class PaymentOutboxTest {
 
         publisher.failing = true;
         assertEquals(0, relay.publishPending());
-        OutboxEvent afterFailure = eventsOf(id).get(0);
+        OutboxEvent afterFailure = allEventsOf(id).get(0);
         assertNull(afterFailure.getPublishedAt());
         assertEquals(1, afterFailure.getAttempts());
         assertNotNull(afterFailure.getLastError());
 
         publisher.failing = false;
-        assertEquals(1, relay.publishPending(), "the broker is back: the very same event goes out");
-        assertNotNull(eventsOf(id).get(0).getPublishedAt());
+        assertEquals(3, relay.publishPending(), "the broker is back: the very same events go out");
+        assertTrue(allEventsOf(id).stream().allMatch(e -> e.getPublishedAt() != null));
     }
 
     @Test
@@ -136,5 +160,6 @@ class PaymentOutboxTest {
         assertEquals(1, wins);
         assertEquals(1, eventsOf(id).size(),
                 "events written by losing transactions must have been rolled back with them");
+        assertEquals(2, statusEventsOf(id).size(), "exactly one AUTHORIZED and one CAPTURED status event");
     }
 }

@@ -4,6 +4,8 @@ package com.paygrid.common.events;
 public final class Topics {
     public static final String PAYMENT_EVENTS = "payment.events";
     public static final String LEDGER_EVENTS = "ledger.events";
+    /** Every payment status change, for the webhook service. One event per (payment, status), keyed by payment id. */
+    public static final String PAYMENT_STATUS = "payment.status";
 
     private Topics() {}
 }

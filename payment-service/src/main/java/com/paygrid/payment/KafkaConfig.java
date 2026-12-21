@@ -23,6 +23,13 @@ public class KafkaConfig {
         return TopicBuilder.name(Topics.PAYMENT_EVENTS).partitions(3).replicas(1).build();
     }
 
+    /** Every status change, for the webhook service. Same partitioning rule: keyed by payment id. */
+    @Bean
+    @ConditionalOnProperty(name = "paygrid.kafka.topics-enabled", havingValue = "true", matchIfMissing = true)
+    public NewTopic paymentStatusTopic() {
+        return TopicBuilder.name(Topics.PAYMENT_STATUS).partitions(3).replicas(1).build();
+    }
+
     /**
      * A message that keeps failing is retried 3 times, one second apart, then parked on "<topic>.DLT"
      * (dead-letter topic) so it cannot block the partition forever.

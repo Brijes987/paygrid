@@ -74,6 +74,7 @@ class GatewayTest {
     static void props(DynamicPropertyRegistry registry) {
         registry.add("paygrid.gateway.merchant-service-url", merchants::url);
         registry.add("paygrid.gateway.payment-service-url", payments::url);
+        registry.add("paygrid.gateway.webhook-service-url", payments::url);   // the stub answers any path
     }
 
     @AfterAll
@@ -171,6 +172,17 @@ class GatewayTest {
                 .contentType(MediaType.APPLICATION_JSON).bodyValue("{\"apiKey\":\"pg_live_good\"}")
                 .exchange()
                 .expectStatus().isNotFound();
+    }
+
+    @Test
+    void webhookManagementIsProxiedWithTheTrustedMerchantHeader() {
+        web.get().uri("/api/v1/webhooks/endpoints")
+                .header("Authorization", "Bearer pg_live_good")
+                .header("X-Merchant-Id", OTHER)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody().jsonPath("$.merchantIdSeen").isEqualTo(MID);
+        web.get().uri("/api/v1/webhooks/endpoints").exchange().expectStatus().isUnauthorized();
     }
 
     @Test

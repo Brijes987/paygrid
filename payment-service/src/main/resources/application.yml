@@ -26,6 +26,13 @@ spring:
 paygrid:
   outbox:
     poll-ms: 500
+  risk:                              # fraud rules (amounts in minor units)
+    high-amount: 5000000             # one payment this large scores 40 (REVIEW)
+    max-created-per-minute: 30       # this many payments from one merchant in a minute scores 60 (REVIEW)
+    spike-multiplier: 10             # payment this many times the merchant's average scores 35
+    spike-min-history: 5
+    review-score: 40
+    decline-score: 70                # total at or above this declines the authorization
 management:
   endpoints:
     web:

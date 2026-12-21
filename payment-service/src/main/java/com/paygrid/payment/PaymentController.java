@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import com.paygrid.payment.risk.RuleHit;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -43,6 +44,8 @@ public class PaymentController {
         }
     }
 
+    public record RiskView(int score, String decision, List<RuleHit> hits, Instant assessedAt) {}
+
     public record PageView(List<PaymentView> items, long total, int page, int size) {}
 
     private final PaymentService service;
@@ -69,6 +72,14 @@ public class PaymentController {
     @GetMapping("/{id}/events")
     public List<EventView> events(@RequestHeader("X-Merchant-Id") UUID merchantId, @PathVariable UUID id) {
         return service.history(merchantId, id).stream().map(EventView::of).toList();
+    }
+
+    /** The fraud verdict for this payment. 404 until the payment has been authorized. */
+    @GetMapping("/{id}/risk")
+    public RiskView risk(@RequestHeader("X-Merchant-Id") UUID merchantId, @PathVariable UUID id) {
+        var detail = service.riskOf(merchantId, id);
+        var a = detail.assessment();
+        return new RiskView(a.getScore(), a.getDecision().name(), detail.hits(), a.getCreatedAt());
     }
 
     @GetMapping

@@ -189,4 +189,23 @@ class PaymentApiTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code", is("MISSING_HEADER")));
     }
+
+    @Test
+    void fraudVerdictIsVisibleAfterAuthorizeAndNotBefore() throws Exception {
+        UUID m = UUID.randomUUID();
+        String id = idOf(create(m, "r-1", body(49900)));
+
+        mvc.perform(get("/api/v1/payments/" + id + "/risk").header("X-Merchant-Id", m.toString()))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(post("/api/v1/payments/" + id + "/authorize").header("X-Merchant-Id", m.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("AUTHORIZED")));
+
+        mvc.perform(get("/api/v1/payments/" + id + "/risk").header("X-Merchant-Id", m.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.decision", is("ALLOW")))
+                .andExpect(jsonPath("$.score", is(0)))
+                .andExpect(jsonPath("$.hits", hasSize(0)));
+    }
 }
