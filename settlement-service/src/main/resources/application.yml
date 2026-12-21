@@ -1,0 +1,36 @@
+server:
+  port: 8085
+spring:
+  application:
+    name: settlement-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/settlement_db}
+    username: ${DB_USER:paygrid}
+    password: ${DB_PASSWORD:paygrid}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    # Spring Batch creates its own BATCH_* tables at startup. If that happens before Flyway runs on a fresh database,
+    # the schema is not empty; baselining at version 0 lets Flyway still apply V1 in either order.
+    baseline-on-migrate: true
+    baseline-version: 0
+  batch:
+    job:
+      enabled: false          # jobs are started through the API (or the scheduler), never at startup
+    jdbc:
+      initialize-schema: always
+paygrid:
+  settlement:
+    ledger-url: ${LEDGER_URL:http://localhost:8083}
+    data-dir: ${SETTLEMENT_DATA_DIR:./data}   # payout files go to <data-dir>/payouts, bank statements to <data-dir>/statements
+    min-payout: 100                           # merchants owed less than this (minor units) wait for the next day
+    retry-backoff-ms: 1000
+    dev-endpoints: ${SETTLEMENT_DEV:true}     # lets you generate a fake bank statement; turn off anywhere real
+    scheduler-enabled: false                  # true = run the payout job every day at 02:00 (see SettlementScheduler)
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus

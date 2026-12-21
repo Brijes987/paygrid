@@ -12,11 +12,12 @@ machine, a double-entry ledger, and an event-driven saga (Kafka + Transactional 
 | `payment-service`  | 8082 | payments, state machine, idempotency, optimistic locking, fraud rules, emits `PaymentCaptured` and a status event per transition |
 | `ledger-service`   | 8083 | double-entry ledger, ordered locking, books captures, emits `LedgerPosted`/`LedgerPostingFailed` |
 | `webhook-service`  | 8084 | merchant webhook endpoints, signed callbacks, retries with backoff, redelivery |
+| `settlement-service` | 8085 | Spring Batch payout job and bank reconciliation job (internal, not behind the gateway) |
 | `gateway-service`  | 8080 | the only public entry point: API-key auth, trusted identity header, per-merchant rate limit, circuit breakers |
 | `infra/`           | - | docker-compose: Postgres, Redis, Kafka |
 | `tools/`           | - | `WebhookReceiver.java`: a fake merchant server for trying webhooks (needs only a JDK) |
 
-Design notes: `docs/adr/` (0001 ledger, 0002 outbox + saga, 0003 API gateway, 0004 fraud rules + webhooks).
+Design notes: `docs/adr/` (0001 ledger, 0002 outbox + saga, 0003 API gateway, 0004 fraud rules + webhooks, 0005 settlement + reconciliation).
 
 ## Prerequisites
 JDK 21+ (`java -version`), Maven 3.9+ (`mvn -version`). Docker Desktop only to run things live (tests do not need it).
@@ -26,7 +27,7 @@ JDK 21+ (`java -version`), Maven 3.9+ (`mvn -version`). Docker Desktop only to r
 cd paygrid
 mvn clean test
 ```
-Expected: merchant-service 4, payment-service 45, ledger-service 22, webhook-service 24, gateway-service 20 tests (115 total), 0 failures, `BUILD SUCCESS`.
+Expected: merchant-service 4, payment-service 45, ledger-service 28, webhook-service 24, settlement-service 16, gateway-service 20 tests (137 total), 0 failures, `BUILD SUCCESS`.
 The first build downloads Spring Cloud, so it takes a few minutes.
 
 ## 2. Run everything live
@@ -49,12 +50,14 @@ mvn -pl merchant-service spring-boot:run
 mvn -pl payment-service spring-boot:run
 mvn -pl ledger-service spring-boot:run
 mvn -pl webhook-service spring-boot:run
+mvn -pl settlement-service spring-boot:run
 mvn -pl gateway-service spring-boot:run
 ```
 `webhook-service` needs its own database. A fresh `docker compose ... up` creates it. If your Postgres container already
 existed, create it once by hand:
 ```
 docker exec infra-postgres-1 psql -U paygrid -c "CREATE DATABASE webhook_db"
+docker exec infra-postgres-1 psql -U paygrid -c "CREATE DATABASE settlement_db"
 ```
 To call a receiver on your own machine (like the demo below), start the webhook service with
 `set WEBHOOK_ALLOW_PRIVATE=true` first. By default it refuses http:// and private addresses.
@@ -142,12 +145,27 @@ curl http://localhost:8080/api/v1/webhooks/deliveries -H "Authorization: Bearer 
 If a delivery runs out of attempts it shows `FAILED`; `POST /api/v1/webhooks/deliveries/DELIVERY_ID/redeliver` queues it again.
 Capture a 20,000,000 payment to see the saga in webhooks: a `payment.captured` call, then `payment.refunded` a moment later.
 
+## 6. Settlement and reconciliation (internal, port 8085)
+Pay out what merchants are owed (run after some payments are captured):
+```
+curl -X POST http://localhost:8085/api/v1/settlement/runs
+curl http://localhost:8085/api/v1/settlement/payouts
+```
+The payout file lands in `settlement-service\data\payouts`. To reconcile, generate a fake bank statement
+(demo only, on by default, switch off with `set SETTLEMENT_DEV=false`) and compare:
+```
+curl -X POST "http://localhost:8085/api/v1/settlement/dev/bank-statement?date=YYYY-MM-DD&currency=USD"
+curl -X POST http://localhost:8085/api/v1/settlement/reconciliations -H "Content-Type: application/json" -d "{\"statementFile\":\"FILE_NAME_FROM_PREVIOUS_RESPONSE\"}"
+curl http://localhost:8085/api/v1/settlement/reconciliations/RUN_ID
+```
+Running the payout again the same day creates nothing new (idempotent).
+
 ## Roadmap
 1. Scaffold + Merchant Service (done)
 2. Payment Service: state machine, idempotency, optimistic locking (done)
 3. Ledger Service: double-entry, concurrency tests (done)
 4. Kafka + Outbox + Saga (done)
 5. API Gateway: auth, rate limiting, circuit breakers (done)
-6. Fraud rules and webhooks (done)  <- you are here
-7. Settlement (Spring Batch), reconciliation, observability
-8. Docker/K8s, CI/CD, load tests
+6. Fraud rules and webhooks (done)
+7. Settlement (Spring Batch) and reconciliation (done)  <- you are here
+8. Docker/K8s, CI/CD, load tests, observability

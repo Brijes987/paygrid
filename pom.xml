@@ -22,6 +22,7 @@
     <module>payment-service</module>
     <module>ledger-service</module>
     <module>webhook-service</module>
+    <module>settlement-service</module>
     <module>gateway-service</module>
   </modules>
 

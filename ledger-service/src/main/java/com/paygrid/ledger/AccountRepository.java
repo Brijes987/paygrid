@@ -17,6 +17,12 @@ public interface AccountRepository extends JpaRepository<Account, UUID> {
 
     boolean existsByCode(String code);
 
+    /** Settlement: accounts of the given type whose code starts with a prefix, with at least minBalance. */
+    @Query("select a from Account a where a.type = :type and a.code like :prefix and a.currency = :currency "
+            + "and a.balance >= :minBalance order by a.code")
+    List<Account> findByPrefix(@Param("type") AccountType type, @Param("prefix") String prefix,
+                               @Param("currency") String currency, @Param("minBalance") long minBalance);
+
     /**
      * SELECT ... FOR UPDATE on all given accounts, always in the same order (by id).
      * Consistent lock ordering is what prevents deadlocks when two transfers touch the same

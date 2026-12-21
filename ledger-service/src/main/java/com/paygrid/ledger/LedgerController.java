@@ -56,18 +56,29 @@ public class LedgerController {
         }
     }
 
+    public record PayoutRequest(@NotNull UUID payoutId, @NotNull UUID merchantId, @Min(1) long amount,
+                                @NotBlank @Pattern(regexp = "INR|USD|EUR") String currency) {}
+
+    /** A merchant the platform owes money to. */
+    public record PayableView(UUID accountId, UUID merchantId, String currency, long balance) {}
+
     public record PageView<T>(List<T> items, long total, int page, int size) {}
 
     private final AccountService accounts;
     private final LedgerService ledger;
     private final CapturePostingService capture;
+    private final PayoutPostingService payout;
+    private final AccountRepository accountRepo;
     private final LedgerEntryRepository entryRepo;
 
     public LedgerController(AccountService accounts, LedgerService ledger, CapturePostingService capture,
+                            PayoutPostingService payout, AccountRepository accountRepo,
                             LedgerEntryRepository entryRepo) {
         this.accounts = accounts;
         this.ledger = ledger;
         this.capture = capture;
+        this.payout = payout;
+        this.accountRepo = accountRepo;
         this.entryRepo = entryRepo;
     }
 
@@ -85,6 +96,19 @@ public class LedgerController {
     @GetMapping("/accounts")
     public AccountView getAccountByCode(@RequestParam String code) {
         return AccountView.of(accounts.getByCode(code));
+    }
+
+    /** Merchants owed at least minBalance: the input of a settlement run. */
+    @GetMapping("/accounts/payable")
+    public List<PayableView> payables(@RequestParam String currency,
+                                      @RequestParam(defaultValue = "1") long minBalance) {
+        if (!List.of("INR", "USD", "EUR").contains(currency)) {
+            throw com.paygrid.common.PayGridException.badRequest("INVALID_CURRENCY", "Currency must be INR, USD or EUR");
+        }
+        return accountRepo.findByPrefix(AccountType.LIABILITY, "MERCHANT:%", currency, Math.max(minBalance, 1)).stream()
+                .map(a -> toPayable(a))
+                .filter(java.util.Objects::nonNull)
+                .toList();
     }
 
     @GetMapping("/accounts/{id}/entries")
@@ -121,9 +145,27 @@ public class LedgerController {
         return respond(capture.postCapture(req.paymentId(), req.merchantId(), req.amount(), req.currency()));
     }
 
+    @PostMapping("/payouts")
+    public ResponseEntity<TransactionView> payout(@Valid @RequestBody PayoutRequest req) {
+        return respond(payout.postPayout(req.payoutId(), req.merchantId(), req.amount(), req.currency()));
+    }
+
     @GetMapping("/trial-balance")
     public List<LedgerService.TrialBalanceRow> trialBalance() {
         return ledger.trialBalance();
+    }
+
+    /** Account codes look like MERCHANT:{merchantId}:PAYABLE:{currency}; anything else is ignored. */
+    private static PayableView toPayable(Account a) {
+        String[] parts = a.getCode().split(":");
+        if (parts.length != 4 || !parts[2].equals("PAYABLE")) {
+            return null;
+        }
+        try {
+            return new PayableView(a.getId(), UUID.fromString(parts[1]), a.getCurrency(), a.getBalance());
+        } catch (IllegalArgumentException notAUuid) {
+            return null;
+        }
     }
 
     private ResponseEntity<TransactionView> respond(LedgerService.Result r) {
