@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: paygrid-config
+  namespace: paygrid
+data:
+  JAVA_OPTS: -Xmx256m -XX:+UseSerialGC -Duser.timezone=UTC
+  KAFKA_BOOTSTRAP: kafka:9092
+  DB_HOST: postgres
+  # Tracing is off by default. To turn it on, point OTLP_ENDPOINT at your collector
+  # (Jaeger, Tempo, an OpenTelemetry Collector) and set TRACING_ENABLED to "true".
+  TRACING_ENABLED: "false"
+  OTLP_ENDPOINT: http://otel-collector.observability:4318/v1/traces
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: paygrid-db
+  namespace: paygrid
+  annotations:
+    note: DEV ONLY values. In a real cluster create this secret outside git (sealed-secrets,
+      external-secrets, a vault).
+type: Opaque
+stringData:
+  DB_USER: paygrid
+  DB_PASSWORD: paygrid

@@ -28,6 +28,6 @@ platform with one command, automated checks on every change, a way to measure it
   Use the Redis store (already implemented) when running several replicas.
 - **Settlement is a single instance** and uses an `emptyDir` for its files in the manifests. A real deployment needs a
   persistent volume or object storage.
-- Secrets in `k8s/01-config.yaml` are dev values. Real clusters use a secret manager.
+- Secrets in `k8s/base/01-config.yaml` are dev values. Real clusters use a secret manager.
 - Postgres and Kafka in the manifests are single-node demo setups, not production databases.
 - Not done: tracing across services, log aggregation, dashboards, alert rules.
