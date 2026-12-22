@@ -29,7 +29,7 @@ JDK 21+ (`java -version`), Maven 3.9+ (`mvn -version`). Docker Desktop only to r
 cd paygrid
 mvn clean test
 ```
-Expected: merchant-service 4, payment-service 45, ledger-service 28, webhook-service 24, settlement-service 16, gateway-service 20 tests (137 total), 0 failures, `BUILD SUCCESS`.
+Expected: about 151 tests in total (merchant 4, payment about 57, ledger 30, webhook 24, settlement 16, gateway 20), 0 failures, `BUILD SUCCESS`.
 The first build downloads Spring Cloud, so it takes a few minutes.
 
 ## 2. Run everything live
@@ -205,6 +205,20 @@ kubectl -n paygrid port-forward svc/gateway-service 8080:8080
 For kind or minikube, load the images into the cluster (`kind load docker-image ...` / `minikube image load ...`).
 Read `docs/adr/0006-deployment-and-operations.md` for what is and is not production-ready.
 
+### External Postgres and Kafka
+`kubectl apply -k k8s/overlays/external-infra` (edit `k8s/overlays/external-infra/config-patch.yaml` first). Payment and
+ledger run 2 replicas each; only one of them publishes outbox events at a time (ADR 0007).
+
+## 9b. Tracing and dashboards
+```
+set TRACING_ENABLED=true
+docker compose -f infra/docker-compose.full.yml --profile full --profile observability up -d --build
+```
+- Grafana: http://localhost:3000 (dashboard "PayGrid Overview")
+- Jaeger: http://localhost:16686 (search service `gateway-service`; one payment shows spans in gateway, payment and ledger)
+- Prometheus: http://localhost:9090
+To see the leader lease, run two payment instances on different ports (`-Dserver.port=8092`) and watch `paygrid_outbox_leader`.
+
 ## 10. CI
 `.github/workflows/ci.yml` runs on every push and pull request: all tests (`mvn verify`, no Docker needed), validation of the
 compose and Kubernetes files, and an image build for each service.
@@ -217,6 +231,7 @@ compose and Kubernetes files, and an image build for each service.
 5. API Gateway: auth, rate limiting, circuit breakers (done)
 6. Fraud rules and webhooks (done)
 7. Settlement (Spring Batch) and reconciliation (done)
-8. Docker, Kubernetes, CI, load test, metrics (done)  <- you are here
+8. Docker, Kubernetes, CI, load test, metrics (done)
+9. Outbox leader lease, tracing, Grafana/Jaeger, external-infra overlay (done)  <- you are here
 
-Ideas for later: row-locking in the outbox relay so payment/ledger can scale out, distributed tracing, Grafana dashboards, a merchant dashboard UI.
+Next: a merchant dashboard UI (Step 10).

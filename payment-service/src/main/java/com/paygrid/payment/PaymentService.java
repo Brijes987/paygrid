@@ -47,10 +47,12 @@ public class PaymentService {
     private final RiskService risk;
     private final ObjectMapper mapper;
     private final TransactionTemplate tx;
+    private final PaymentMetrics metrics;
 
     public PaymentService(PaymentRepository payments, PaymentEventRepository events,
                           OutboxService outbox, RiskService risk, ObjectMapper mapper,
-                          PlatformTransactionManager txManager) {
+                          PlatformTransactionManager txManager, PaymentMetrics metrics) {
+        this.metrics = metrics;
         this.payments = payments;
         this.events = events;
         this.outbox = outbox;
@@ -129,6 +131,7 @@ public class PaymentService {
 
         p.transitionTo(target, effectiveReason);
         events.save(new PaymentEvent(p.getId(), from, target, effectiveReason));
+        metrics.transition(from, target);
 
         String id = p.getId().toString();
         outbox.add(Topics.PAYMENT_STATUS, id, "Payment", id, "PaymentStatusChanged",

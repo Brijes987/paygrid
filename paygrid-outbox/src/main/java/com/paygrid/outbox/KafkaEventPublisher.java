@@ -10,6 +10,8 @@ import java.util.concurrent.TimeUnit;
 public class KafkaEventPublisher implements EventPublisher {
 
     public static final String EVENT_TYPE_HEADER = "event-type";
+    /** Standard W3C header; Spring Kafka's listener observation reads it and continues the trace. */
+    public static final String TRACEPARENT_HEADER = "traceparent";
 
     private final KafkaTemplate<String, String> kafka;
 
@@ -19,8 +21,16 @@ public class KafkaEventPublisher implements EventPublisher {
 
     @Override
     public void publish(String topic, String key, String eventType, String payload) throws Exception {
+        publish(topic, key, eventType, payload, null);
+    }
+
+    @Override
+    public void publish(String topic, String key, String eventType, String payload, String traceparent) throws Exception {
         ProducerRecord<String, String> record = new ProducerRecord<>(topic, key, payload);
         record.headers().add(EVENT_TYPE_HEADER, eventType.getBytes(StandardCharsets.UTF_8));
+        if (traceparent != null && !traceparent.isBlank()) {
+            record.headers().add(TRACEPARENT_HEADER, traceparent.getBytes(StandardCharsets.UTF_8));
+        }
         kafka.send(record).get(10, TimeUnit.SECONDS);
     }
 }

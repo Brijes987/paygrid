@@ -44,10 +44,20 @@ public class OutboxEvent {
     @Column(name = "last_error", length = 500)
     private String lastError;
 
+    /** W3C trace context of the request that caused this event, so the trace can continue through Kafka. May be null. */
+    @Column(name = "traceparent", length = 100)
+    private String traceparent;
+
     protected OutboxEvent() {}
 
     public OutboxEvent(String topic, String eventKey, String aggregateType, String aggregateId,
                        String eventType, String payload) {
+        this(topic, eventKey, aggregateType, aggregateId, eventType, payload, null);
+    }
+
+    public OutboxEvent(String topic, String eventKey, String aggregateType, String aggregateId,
+                       String eventType, String payload, String traceparent) {
+        this.traceparent = traceparent;
         this.topic = topic;
         this.eventKey = eventKey;
         this.aggregateType = aggregateType;
@@ -67,4 +77,5 @@ public class OutboxEvent {
     public Instant getPublishedAt() { return publishedAt; }
     public int getAttempts() { return attempts; }
     public String getLastError() { return lastError; }
+    public String getTraceparent() { return traceparent; }
 }

@@ -16,3 +16,6 @@ paygrid:
   kafka:
     listener-enabled: false   # no broker in unit tests
     topics-enabled: false
+management:
+  tracing:
+    enabled: false   # no collector in tests

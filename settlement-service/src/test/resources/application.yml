@@ -23,3 +23,6 @@ paygrid:
     min-payout: 100
     dev-endpoints: true
     scheduler-enabled: false
+management:
+  tracing:
+    enabled: false   # no collector in tests

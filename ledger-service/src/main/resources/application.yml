@@ -18,6 +18,8 @@ spring:
       ddl-auto: validate
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    listener:
+      observation-enabled: true   # continues the trace from the Kafka message header
     producer:
       acks: all
       properties:
@@ -38,7 +40,20 @@ management:
   metrics:
     tags:
       application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true      # lets Grafana draw p95/p99 latency
+  tracing:
+    enabled: ${TRACING_ENABLED:false}   # switched on by compose/Kubernetes, where a collector is running
+    sampling:
+      probability: 1.0
+  otlp:
+    tracing:
+      endpoint: ${OTLP_ENDPOINT:http://localhost:4318/v1/traces}
   endpoints:
     web:
       exposure:
         include: health,info,prometheus
+logging:
+  pattern:
+    correlation: "[%X{traceId:-},%X{spanId:-}] "   # every log line carries the trace id

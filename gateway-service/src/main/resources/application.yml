@@ -3,8 +3,12 @@ server:
 spring:
   application:
     name: gateway-service
+  reactor:
+    context-propagation: auto   # keeps the trace id across the gateway's async calls
   cloud:
     gateway:
+      metrics:
+        enabled: true
       httpclient:
         connect-timeout: 2000
         response-timeout: 15s
@@ -12,6 +16,16 @@ management:
   metrics:
     tags:
       application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true      # lets Grafana draw p95/p99 latency
+  tracing:
+    enabled: ${TRACING_ENABLED:false}   # switched on by compose/Kubernetes, where a collector is running
+    sampling:
+      probability: 1.0
+  otlp:
+    tracing:
+      endpoint: ${OTLP_ENDPOINT:http://localhost:4318/v1/traces}
   endpoints:
     web:
       exposure:
@@ -27,3 +41,6 @@ paygrid:
     rate-limit-store: ${RATE_LIMIT_STORE:memory}
     register-rate-per-sec: 5
     auth-cache-ttl: 30s
+logging:
+  pattern:
+    correlation: "[%X{traceId:-},%X{spanId:-}] "   # every log line carries the trace id

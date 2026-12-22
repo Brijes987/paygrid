@@ -1,7 +1,8 @@
 # The whole platform in containers.
 #   Core services only (merchant, payment, ledger, gateway):  docker compose -f infra/docker-compose.full.yml --profile core up -d --build
 #   Everything (adds webhook, settlement):                     docker compose -f infra/docker-compose.full.yml --profile full up -d --build
-#   Plus Prometheus metrics (http://localhost:9090):           add  --profile observability
+#   Plus Prometheus (:9090), Grafana (:3000), Jaeger (:16686):  add  --profile observability
+#   Tracing is off by default; turn on with  set TRACING_ENABLED=true  (Windows cmd) before 'up'.
 # Stop the small dev stack first (docker compose -f infra/docker-compose.yml down), the ports are the same.
 # Memory: each service is capped at about 200 MB heap. Give Docker Desktop at least 4 GB (see README).
 name: paygrid
@@ -13,6 +14,8 @@ x-app: &app
     DB_USER: paygrid
     DB_PASSWORD: paygrid
     KAFKA_BOOTSTRAP: kafka:19092
+    TRACING_ENABLED: ${TRACING_ENABLED:-false}      # true => spans go to Jaeger (needs --profile observability)
+    OTLP_ENDPOINT: http://jaeger:4318/v1/traces
 
 services:
   postgres:
@@ -152,6 +155,27 @@ services:
     ports: ["9090:9090"]
     volumes:
       - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    profiles: [observability]
+    ports: ["3000:3000"]                            # admin / admin, dashboard "PayGrid Overview"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus]
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    profiles: [observability]
+    ports:
+      - "16686:16686"                               # trace UI
+      - "4318:4318"                                 # OTLP/HTTP
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
 
 volumes:
   pgdata:

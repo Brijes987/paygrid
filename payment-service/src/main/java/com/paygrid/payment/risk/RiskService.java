@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.paygrid.payment.Payment;
+import com.paygrid.payment.PaymentMetrics;
 import com.paygrid.payment.PaymentRepository;
 import org.springframework.stereotype.Service;
 
@@ -29,9 +30,11 @@ public class RiskService {
     private final RiskAssessmentRepository assessments;
     private final RiskEngine engine;
     private final ObjectMapper mapper;
+    private final PaymentMetrics metrics;
 
     public RiskService(PaymentRepository payments, RiskAssessmentRepository assessments,
-                       RiskEngine engine, ObjectMapper mapper) {
+                       RiskEngine engine, ObjectMapper mapper, PaymentMetrics metrics) {
+        this.metrics = metrics;
         this.payments = payments;
         this.assessments = assessments;
         this.engine = engine;
@@ -53,6 +56,7 @@ public class RiskService {
                 payment.getCurrency(), createdLastMinute, history.size(), average));
         RiskAssessment saved = assessments.save(new RiskAssessment(payment.getId(), payment.getMerchantId(),
                 result.score(), result.decision(), toJson(result.hits())));
+        metrics.fraudDecision(result.decision());
         return new Outcome(saved, result);
     }
 

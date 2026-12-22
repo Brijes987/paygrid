@@ -10,3 +10,6 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+management:
+  tracing:
+    enabled: false   # no collector in tests

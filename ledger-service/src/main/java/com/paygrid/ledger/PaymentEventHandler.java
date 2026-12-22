@@ -33,9 +33,11 @@ public class PaymentEventHandler {
     private final CapturePostingService capture;
     private final OutboxService outbox;
     private final TransactionTemplate tx;
+    private final LedgerMetrics metrics;
 
     public PaymentEventHandler(ObjectMapper mapper, CapturePostingService capture, OutboxService outbox,
-                               PlatformTransactionManager txManager) {
+                               PlatformTransactionManager txManager, LedgerMetrics metrics) {
+        this.metrics = metrics;
         this.mapper = mapper;
         this.capture = capture;
         this.outbox = outbox;
@@ -49,10 +51,18 @@ public class PaymentEventHandler {
         }
         PaymentCapturedEvent event = read(payload);
         try {
+            boolean[] fresh = {false};   // stays false for a redelivered event, which posts nothing new
             capture.postCapture(event.paymentId(), event.merchantId(), event.amount(), event.currency(),
-                    ledgerTx -> emit(event.paymentId(), "LedgerPosted",
-                            new LedgerPostedEvent(event.paymentId(), event.merchantId(), ledgerTx.getId())));
+                    ledgerTx -> {
+                        fresh[0] = true;
+                        emit(event.paymentId(), "LedgerPosted",
+                                new LedgerPostedEvent(event.paymentId(), event.merchantId(), ledgerTx.getId()));
+                    });
+            if (fresh[0]) {
+                metrics.capture("posted", event.amount());
+            }
         } catch (PayGridException rejected) {
+            metrics.capture("rejected", event.amount());
             log.warn("Ledger rejected capture of payment {}: {}", event.paymentId(), rejected.getMessage());
             tx.executeWithoutResult(status -> emit(event.paymentId(), "LedgerPostingFailed",
                     new LedgerPostingFailedEvent(event.paymentId(), event.merchantId(),

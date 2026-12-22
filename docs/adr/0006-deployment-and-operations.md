@@ -23,9 +23,7 @@ platform with one command, automated checks on every change, a way to measure it
   idempotency key, and checks the ledger balances at the end, so it verifies correctness as well as speed.
 
 ## Known limits (honest list)
-- **Payment and ledger services run as a single replica.** The outbox relay does not lock rows, so two instances would
-  both publish the same event. Consumers are idempotent, so money stays correct, but it is wasteful. The fix is
-  `SELECT ... FOR UPDATE SKIP LOCKED` in the relay, then these can scale out.
+- **Payment and ledger can now run as several replicas.** The outbox relay uses a leader lease, see ADR 0007.
 - **Gateway rate limiting is per instance** with the default in-memory store, so N replicas allow about N times the limit.
   Use the Redis store (already implemented) when running several replicas.
 - **Settlement is a single instance** and uses an `emptyDir` for its files in the manifests. A real deployment needs a

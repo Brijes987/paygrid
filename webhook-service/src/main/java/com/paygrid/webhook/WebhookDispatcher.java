@@ -31,9 +31,12 @@ public class WebhookDispatcher {
     private final WebhookSender sender;
     private final WebhookProperties props;
     private final TransactionTemplate tx;
+    private final WebhookMetrics metrics;
 
     public WebhookDispatcher(WebhookDeliveryRepository deliveries, WebhookEndpointRepository endpoints,
-                             WebhookSender sender, WebhookProperties props, PlatformTransactionManager txManager) {
+                             WebhookSender sender, WebhookProperties props, PlatformTransactionManager txManager,
+                             WebhookMetrics metrics) {
+        this.metrics = metrics;
         this.deliveries = deliveries;
         this.endpoints = endpoints;
         this.sender = sender;
@@ -79,6 +82,7 @@ public class WebhookDispatcher {
             WebhookDelivery fresh = deliveries.findById(deliveryId).orElseThrow();
             if (result.success()) {
                 fresh.recordSuccess(result.statusCode());
+                metrics.attempt("delivered");
                 log.info("webhook {} delivered ({}), attempt {}", fresh.getEventType(), result.statusCode(),
                         fresh.getAttempts());
             } else {
@@ -86,6 +90,7 @@ public class WebhookDispatcher {
                 boolean giveUp = attemptNumber >= props.maxAttempts() || endpoint == null || !endpoint.isActive();
                 Instant next = giveUp ? null : Instant.now().plus(props.retryDelays().get(attemptNumber - 1));
                 fresh.recordFailure(result.statusCode(), result.error(), next);
+                metrics.attempt(giveUp ? "failed" : "retry");
                 log.warn("webhook {} attempt {} failed ({}){}", fresh.getEventType(), attemptNumber, result.error(),
                         giveUp ? ", giving up" : ", will retry");
             }

@@ -39,6 +39,11 @@ jobs:
         run: docker compose -f infra/docker-compose.full.yml --profile full --profile observability config -q
       - name: kustomize build
         run: kubectl kustomize k8s > /dev/null
+      - name: kustomize build (external Postgres/Kafka overlay)
+        run: |
+          kubectl kustomize k8s/overlays/external-infra > /tmp/external.yaml
+          ! grep -q "kind: StatefulSet" /tmp/external.yaml
+          grep -q "paygrid-db.example.internal" /tmp/external.yaml
 
   images:
     name: Build image (${{ matrix.module }})

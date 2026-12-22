@@ -6,7 +6,7 @@ metadata:
   labels:
     app: payment-service
 spec:
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels:
       app: payment-service
@@ -37,8 +37,23 @@ spec:
             configMapKeyRef:
               name: paygrid-config
               key: JAVA_OPTS
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: paygrid-config
+              key: DB_HOST
+        - name: TRACING_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: paygrid-config
+              key: TRACING_ENABLED
+        - name: OTLP_ENDPOINT
+          valueFrom:
+            configMapKeyRef:
+              name: paygrid-config
+              key: OTLP_ENDPOINT
         - name: DB_URL
-          value: jdbc:postgresql://postgres:5432/payment_db
+          value: jdbc:postgresql://$(DB_HOST):5432/payment_db
         - name: DB_USER
           valueFrom:
             secretKeyRef:
