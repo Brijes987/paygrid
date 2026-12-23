@@ -3,6 +3,34 @@
 A multi-service payments backend built with Java 21 and Spring Boot 3: idempotent payment API with a state
 machine, a double-entry ledger, and an event-driven saga (Kafka + Transactional Outbox) that keeps them consistent.
 
+## What this demonstrates
+- **Correctness across services:** the Transactional Outbox plus a choreographed saga keeps payments and the ledger consistent without a distributed transaction. Delivery is at-least-once and every consumer is idempotent. A rejected capture is compensated by a refund.
+- **Money rules:** a double-entry ledger (every transaction balances), ordered locking against deadlocks, idempotency keys and optimistic locking on the payment API.
+- **Edge and safety:** an API gateway with key authentication, per-merchant rate limits, circuit breakers and CORS. Merchants cannot choose their own identity. Webhooks are HMAC-signed and URLs are checked against SSRF.
+- **Back-office jobs:** Spring Batch payouts (one per merchant, currency and day) and bank reconciliation.
+- **Running it for real:** Docker and Kubernetes, CI on every push, a leader lease so payment and ledger run as several replicas, distributed tracing (OpenTelemetry, Jaeger), business metrics and a Grafana dashboard.
+- **A merchant dashboard** in React, checked in a real browser against a stub backend.
+- **Tests:** 154 Java tests across the services, 6 UI unit tests, and a load test that checks ledger balances.
+
+Not claimed: it has never handled real money or traffic, the bank is simulated, and the limits are listed in `docs/adr/0006` and `0007`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    client["Merchant dashboard<br/>or API client"] --> gw["API gateway :8080<br/>keys, rate limits,<br/>breakers, CORS"]
+    gw --> merchant["merchant-service :8081"]
+    gw --> payment["payment-service :8082"]
+    gw --> webhook["webhook-service :8084"]
+    payment <-->|"outbox events"| kafka[("Kafka")]
+    ledger["ledger-service :8083<br/>(internal)"] <-->|"outbox events"| kafka
+    kafka -->|"status events"| webhook
+    settlement["settlement-service :8085<br/>(internal)"] -->|"reads balances"| ledger
+    webhook -->|"signed callbacks"| ext["Merchant servers"]
+```
+
+Only the gateway is public. Each service has its own PostgreSQL database. A service writes its events to its own database first (the outbox) and a relay publishes them to Kafka, so a crash never loses or invents an event. Tracing, metrics and the React dashboard (`ui/`) sit around this core.
+
 ## Modules
 | Module | Port | What it does |
 |---|---|---|
