@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { buildTrack, formatMoney, nextActions, pageLabel, toMinorUnits } from './format.js';
+
+describe('money', () => {
+  it('formats minor units', () => {
+    expect(formatMoney(123456, 'INR')).toBe('₹1,234.56');
+    expect(formatMoney(5, 'USD')).toBe('$0.05');
+  });
+  it('parses user input to minor units', () => {
+    expect(toMinorUnits('12.5')).toBe(1250);
+    expect(toMinorUnits('0.07')).toBe(7);
+    expect(toMinorUnits('19.99')).toBe(1999);
+    expect(toMinorUnits('1,000')).toBeNull();
+    expect(toMinorUnits('-5')).toBeNull();
+    expect(toMinorUnits('0')).toBeNull();
+    expect(toMinorUnits('1.234')).toBeNull();
+    expect(toMinorUnits('')).toBeNull();
+  });
+});
+
+describe('paging', () => {
+  it('labels ranges', () => {
+    expect(pageLabel(0, 20, 57)).toBe('1–20 of 57');
+    expect(pageLabel(2, 20, 57)).toBe('41–57 of 57');
+    expect(pageLabel(0, 20, 0)).toBe('No payments');
+  });
+});
+
+describe('actions and track', () => {
+  it('offers only legal next steps', () => {
+    expect(nextActions('CREATED').map((a) => a.to)).toEqual(['authorize', 'fail']);
+    expect(nextActions('AUTHORIZED').map((a) => a.to)).toEqual(['capture', 'fail']);
+    expect(nextActions('CAPTURED').map((a) => a.to)).toEqual(['refund']);
+    expect(nextActions('FAILED')).toEqual([]);
+    expect(nextActions('REFUNDED')).toEqual([]);
+  });
+  it('marks progress along the track', () => {
+    const t = buildTrack('AUTHORIZED', [
+      { to: 'CREATED', at: 't1' }, { to: 'AUTHORIZED', at: 't2' }]);
+    expect(t.map((s) => s.state)).toEqual(['done', 'current', 'todo']);
+  });
+  it('shows a failed payment as an end state', () => {
+    const t = buildTrack('FAILED', [{ to: 'CREATED', at: 't1' }, { to: 'FAILED', at: 't2' }]);
+    expect(t.at(-1)).toMatchObject({ status: 'FAILED', state: 'end', at: 't2' });
+    expect(t[0].state).toBe('done');
+    expect(t[2].state).toBe('todo');
+  });
+});

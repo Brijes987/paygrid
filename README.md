@@ -219,6 +219,20 @@ docker compose -f infra/docker-compose.full.yml --profile full --profile observa
 - Prometheus: http://localhost:9090
 To see the leader lease, run two payment instances on different ports (`-Dserver.port=8092`) and watch `paygrid_outbox_leader`.
 
+## 9c. Merchant dashboard
+A React app in `ui/` (sign in with an API key, payments ledger with a detail panel, webhooks).
+```
+cd ui
+npm install
+npm run dev                  (http://localhost:5173, forwards /api to the gateway on 8080)
+npm test
+```
+Or in Docker: the `ui` service in the full compose file serves it on http://localhost:5173.
+No backend running? `npm run stub` starts a fake gateway on 8090 (sign in with `pg_live_demo`);
+then run `set API_TARGET=http://localhost:8090 && npm run dev`.
+The gateway also answers CORS for `paygrid.gateway.cors-allowed-origins` (default `http://localhost:5173`),
+for a dashboard hosted on another origin. The API key is kept in sessionStorage, so it is gone when the tab closes.
+
 ## 10. CI
 `.github/workflows/ci.yml` runs on every push and pull request: all tests (`mvn verify`, no Docker needed), validation of the
 compose and Kubernetes files, and an image build for each service.
@@ -232,6 +246,7 @@ compose and Kubernetes files, and an image build for each service.
 6. Fraud rules and webhooks (done)
 7. Settlement (Spring Batch) and reconciliation (done)
 8. Docker, Kubernetes, CI, load test, metrics (done)
-9. Outbox leader lease, tracing, Grafana/Jaeger, external-infra overlay (done)  <- you are here
+9. Outbox leader lease, tracing, Grafana/Jaeger, external-infra overlay (done)
+10. Merchant dashboard UI and gateway CORS (done)  <- you are here
 
-Next: a merchant dashboard UI (Step 10).
+Ideas for later: payouts in the dashboard (needs a merchant-facing settlement route), Redis rate limiting by default, an operator console.

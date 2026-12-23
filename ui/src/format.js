@@ -1,0 +1,70 @@
+const DIGITS = { INR: 2, USD: 2, EUR: 2 };
+
+/** Amounts are stored in minor units (paise, cents). 123456 INR -> "₹1,234.56". */
+export function formatMoney(minor, currency) {
+  const d = DIGITS[currency] ?? 2;
+  return new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : 'en-US', {
+    style: 'currency', currency, minimumFractionDigits: d, maximumFractionDigits: d
+  }).format(minor / 10 ** d);
+}
+
+/** "12.50" -> 1250. Returns null for anything that is not a positive amount with at most 2 decimals. */
+export function toMinorUnits(text) {
+  const t = String(text).trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  const minor = Math.round(parseFloat(t) * 100);
+  return minor > 0 ? minor : null;
+}
+
+export function shortId(id) {
+  return id ? id.slice(0, 8) : '';
+}
+
+const DAY = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short' });
+const CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+export function formatTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return `${DAY.format(d)}, ${CLOCK.format(d)}`;
+}
+
+export function pageLabel(page, size, total) {
+  if (total === 0) return 'No payments';
+  const from = page * size + 1;
+  const to = Math.min(total, (page + 1) * size);
+  return `${from}–${to} of ${total}`;
+}
+
+export const STATUSES = ['CREATED', 'AUTHORIZED', 'CAPTURED', 'FAILED', 'REFUNDED'];
+
+export const STATUS_LABEL = {
+  CREATED: 'Created', AUTHORIZED: 'Authorized', CAPTURED: 'Captured', FAILED: 'Failed', REFUNDED: 'Refunded'
+};
+
+/** What the merchant can do next. Mirrors PaymentStatus.canTransitionTo on the server, which stays the authority. */
+export function nextActions(status) {
+  switch (status) {
+    case 'CREATED': return [{ to: 'authorize', label: 'Authorize' }, { to: 'fail', label: 'Mark as failed', danger: true }];
+    case 'AUTHORIZED': return [{ to: 'capture', label: 'Capture' }, { to: 'fail', label: 'Mark as failed', danger: true }];
+    case 'CAPTURED': return [{ to: 'refund', label: 'Refund', danger: true }];
+    default: return [];
+  }
+}
+
+/**
+ * The track shown in the detail panel: the happy path, then where the payment actually is.
+ * Each step carries the time it was reached (from the event history) or null if it has not been.
+ */
+export function buildTrack(status, events) {
+  const reached = new Map();
+  for (const e of events) if (!reached.has(e.to)) reached.set(e.to, e.at); // first time only: later same-status events are notes
+  const path = ['CREATED', 'AUTHORIZED', 'CAPTURED'];
+  const steps = path.map((s) => ({ status: s, at: reached.get(s) ?? null, state: reached.has(s) ? 'done' : 'todo' }));
+  if (status === 'FAILED' || status === 'REFUNDED') {
+    steps.push({ status, at: reached.get(status) ?? null, state: 'end' });
+  }
+  const current = steps.findLast((s) => s.state === 'done' || s.state === 'end');
+  if (current && !(status === 'FAILED' || status === 'REFUNDED')) current.state = 'current';
+  return steps;
+}

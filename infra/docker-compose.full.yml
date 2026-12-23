@@ -149,6 +149,12 @@ services:
       <<: *hc8081
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
 
+  ui:
+    build: ../ui
+    profiles: [full, core]
+    ports: ["5173:80"]                              # merchant dashboard, talks to the gateway
+    depends_on: [gateway-service]
+
   prometheus:
     image: prom/prometheus:v2.55.1
     profiles: [observability]

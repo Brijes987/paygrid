@@ -3,3 +3,5 @@ target/
 *.iml
 .vscode/
 settlement-service/data/
+node_modules/
+dist/
