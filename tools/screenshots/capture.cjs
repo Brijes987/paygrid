@@ -31,9 +31,18 @@ async function attempt(name, fn) {
   });
 
   await attempt('payment-detail.png', async () => {
-    await page.locator('.row.item', { hasText: 'Captured' }).first().click();
-    await page.waitForSelector('.track', { timeout: 15000 });
-    await page.waitForFunction(() => document.body.textContent.includes('Booked in the ledger'), null, { timeout: 30000 }).catch(() => {});
+    // The ledger books payments a moment after capture, so keep reopening a captured payment until it says "Booked".
+    let booked = false;
+    for (let i = 0; i < 12 && !booked; i++) {
+      await page.reload();
+      await page.waitForSelector('.row.item', { timeout: 30000 });
+      await page.locator('.row.item', { hasText: 'Captured' }).first().click();
+      await page.waitForSelector('.track', { timeout: 15000 });
+      booked = await page.waitForFunction(() => document.body.textContent.includes('Booked in the ledger'), null, { timeout: 8000 }).then(() => true).catch(() => false);
+      console.log(`       payment-detail try ${i + 1}: booked=${booked}`);
+      if (!booked) await page.waitForTimeout(7000);
+    }
+    if (!booked) throw new Error('the ledger never showed the payment as booked');
     await page.screenshot({ path: path.join(out, 'payment-detail.png') });
   });
 
@@ -67,14 +76,21 @@ async function attempt(name, fn) {
   });
 
   await attempt('jaeger.png', async () => {
-    const res = await fetch(`${jaeger}/api/traces?service=gateway-service&limit=50&lookback=1h`);
-    const traces = (await res.json()).data || [];
-    if (!traces.length) throw new Error('Jaeger has no traces for gateway-service (is TRACING_ENABLED true?)');
-    // the trace that touches the most services shows the whole payment journey best
-    const best = traces.map((t) => ({ id: t.traceID, services: new Set(Object.values(t.processes).map((p) => p.serviceName)).size, spans: t.spans.length }))
-      .sort((a, b) => b.services - a.services || b.spans - a.spans)[0];
+    // wait for a trace that reaches ledger-service too (needs Kafka to have delivered the events), up to ~2 minutes
+    let best = null;
+    for (let i = 0; i < 12 && !best; i++) {
+      const res = await fetch(`${jaeger}/api/traces?service=gateway-service&limit=100&lookback=1h`);
+      const traces = (await res.json()).data || [];
+      const ranked = traces.map((t) => ({ id: t.traceID, names: new Set(Object.values(t.processes).map((p) => p.serviceName)), spans: t.spans.length }))
+        .filter((t) => t.names.has('ledger-service') && t.names.has('payment-service'))
+        .sort((a, b) => b.names.size - a.names.size || b.spans - a.spans);
+      console.log(`       jaeger try ${i + 1}: ${traces.length} traces, ${ranked.length} reach the ledger`);
+      if (ranked.length) best = { id: ranked[0].id, services: ranked[0].names.size, spans: ranked[0].spans };
+      else await new Promise((r) => setTimeout(r, 10000));
+    }
+    if (!best) throw new Error('no trace reached ledger-service (is the ledger consuming Kafka?)');
     console.log(`       using trace ${best.id}: ${best.services} services, ${best.spans} spans`);
-    const j = await browser.newPage({ viewport: { width: 1500, height: 450 }, deviceScaleFactor: 1.5 });
+    const j = await browser.newPage({ viewport: { width: 1500, height: 400 }, deviceScaleFactor: 1.5 });
     await j.goto(`${jaeger}/trace/${best.id}`, { waitUntil: 'networkidle' });
     await j.waitForTimeout(4000);
     await j.screenshot({ path: path.join(out, 'jaeger.png') });
