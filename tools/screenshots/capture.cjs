@@ -93,7 +93,7 @@ async function attempt(name, fn) {
     }
     if (!best) throw new Error('no trace reached ledger-service (is the ledger consuming Kafka?)');
     console.log(`       using trace ${best.id}: ${best.services} services, ${best.spans} spans`);
-    const jctx = await browser.newContext({ viewport: { width: 1500, height: 400 }, deviceScaleFactor: 1.5, locale: 'en-US', timezoneId: 'UTC' });
+    const jctx = await browser.newContext({ viewport: { width: 1500, height: 440 }, deviceScaleFactor: 1.5, locale: 'en-US', timezoneId: 'UTC' });
     const j = await jctx.newPage();
     await j.goto(`${jaeger}/trace/${best.id}`, { waitUntil: 'networkidle' });
     await j.waitForTimeout(4000);

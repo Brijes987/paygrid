@@ -31,6 +31,26 @@ flowchart LR
 
 Only the gateway is public. Each service has its own PostgreSQL database. A service writes its events to its own database first (the outbox) and a relay publishes them to Kafka, so a crash never loses or invents an event. Tracing, metrics and the React dashboard (`ui/`) sit around this core.
 
+## Screenshots
+
+These were taken automatically from a real run of the full stack on GitHub Actions (workflow "Screenshots"), not mocked up.
+
+**Merchant dashboard.** 24 demo payments in every state, with a live count per status.
+
+![Merchant dashboard](docs/images/dashboard.png)
+
+**One payment, end to end.** The timeline, the ledger booking and the risk check for a captured payment.
+
+![Payment detail](docs/images/payment-detail.png)
+
+**One request across four services.** A single trace from the gateway through payment-service, then webhook-service and ledger-service over Kafka, and back. The trace id travels in the outbox row and a Kafka header.
+
+![Jaeger trace](docs/images/jaeger.png)
+
+**Metrics.** The provisioned Grafana dashboard from the same run: request rate and p95 latency per service, payment state transitions, fraud decisions, ledger postings, outbox backlog and which replica holds the outbox lease, JVM and connection pool, and captured amount. The 5xx panel is empty because nothing failed, and the webhook panel is empty because the demo merchant has no receiver (webhook URLs to private addresses are blocked by design).
+
+![Grafana dashboard](docs/images/grafana.png)
+
 ## Modules
 | Module | Port | What it does |
 |---|---|---|
