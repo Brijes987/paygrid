@@ -232,6 +232,7 @@ It stops the ledger container, captures 15 payments (the payment API keeps worki
 the ledger again, and checks that the backlog drains through Kafka: the merchant's ledger balance is exactly right, every
 payment has exactly one ledger entry, and none was wrongly refunded. Exit code 0 means nothing was lost or booked twice.
 **Without a powerful machine:** the same two tests run on GitHub's servers. Open the repository's Actions tab, choose "Failure test", click Run workflow, and read the result there (it takes about 15 to 25 minutes, the service logs are attached if it fails).
+**Screenshots:** the "Screenshots" workflow (Actions tab, Run workflow) starts the platform with Grafana and Jaeger, fills it with `Demo.java`, and attaches `dashboard.png`, `payment-detail.png`, `grafana.png` and `jaeger.png` to the run.
 Without Docker (services started with `mvn spring-boot:run` in their own windows): add `--manual true`; the script tells you when to stop and start the ledger window.
 Options: `--payments 30`, `--compose <file>`, `--gateway <url>`, `--ledger <url>`. It always starts the ledger again at the end.
 

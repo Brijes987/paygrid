@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  * Fills a running PayGrid with a realistic-looking merchant and payments, so the dashboard, Grafana and Jaeger have
  * something to show (for screenshots and demos). Needs only a JDK.
  *
- *   java tools/Demo.java [--gateway http://localhost:8080]
+ *   java tools/Demo.java [--gateway http://localhost:8080] [--key-file key.txt]
  *
  * It creates one merchant and 24 payments in all states (captured, authorized, created, failed, refunded) and one
  * large payment that the fraud rules flag for review. It paces itself (about 2 seconds per payment) so the velocity
@@ -23,8 +23,11 @@ public class Demo {
     static final Pattern KEY = Pattern.compile("\"apiKey\"\\s*:\\s*\"([^\"]+)\"");
 
     public static void main(String[] args) throws Exception {
-        String gateway = "http://localhost:8080";
-        for (int i = 0; i + 1 < args.length; i += 2) if (args[i].equals("--gateway")) gateway = args[i + 1];
+        String gateway = "http://localhost:8080", keyFile = null;
+        for (int i = 0; i + 1 < args.length; i += 2) {
+            if (args[i].equals("--gateway")) gateway = args[i + 1];
+            if (args[i].equals("--key-file")) keyFile = args[i + 1];
+        }
         String run = Long.toString(System.currentTimeMillis(), 36);
 
         HttpResponse<String> reg = call("POST", gateway + "/api/v1/merchants", null, null,
@@ -35,6 +38,7 @@ public class Demo {
             System.exit(1);
         }
         String apiKey = key.group(1);
+        if (keyFile != null) java.nio.file.Files.writeString(java.nio.file.Path.of(keyFile), apiKey);   // for scripts (screenshots)
 
         String[] what = {"Annual plan", "Order #1042", "Workshop seat", "Starter kit", "Invoice 2026-11", "Top-up", "Gift card", "Coffee subscription"};
         String[] cur = {"INR", "INR", "INR", "USD", "EUR", "INR"};

@@ -1,0 +1,66 @@
+name: Screenshots
+
+# Starts the platform with tracing, fills it with sample data, and takes the README screenshots with a headless browser.
+# Run it by hand: Actions tab -> "Screenshots" -> Run workflow. Download the "screenshots" file at the bottom of the run.
+on:
+  workflow_dispatch:
+
+jobs:
+  shots:
+    name: Dashboard, Grafana and Jaeger screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      COMPOSE_PROFILES: full,observability
+      TRACING_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build and start the platform with Grafana and Jaeger
+        run: >
+          docker compose -f infra/docker-compose.full.yml up -d --build --wait --wait-timeout 1200
+          postgres kafka merchant-service payment-service ledger-service webhook-service gateway-service ui
+          prometheus grafana jaeger
+
+      - name: Fill it with sample data
+        run: java tools/Demo.java --key-file key.txt
+
+      - name: Let Prometheus collect a few samples
+        run: sleep 60
+
+      - name: Take the screenshots
+        working-directory: tools/screenshots
+        run: |
+          npm init -y > /dev/null
+          npm install playwright@1.49.0
+          npx playwright install --with-deps chromium
+          node capture.cjs --key "$(cat ../../key.txt)" --out ../../docs/images
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: docs/images/*.png
+          if-no-files-found: warn
+
+      - name: Collect service logs
+        if: failure()
+        run: docker compose -f infra/docker-compose.full.yml logs --no-color --tail 300 > service-logs.txt || true
+      - name: Keep the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: service-logs
+          path: service-logs.txt
+
+      - name: Stop everything
+        if: always()
+        run: docker compose -f infra/docker-compose.full.yml down -v
