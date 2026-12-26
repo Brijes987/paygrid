@@ -12,13 +12,15 @@ const out = path.resolve(opt.out || 'images');
 fs.mkdirSync(out, { recursive: true });
 
 async function attempt(name, fn) {
+  try { fs.unlinkSync(path.join(out, name)); } catch (e) { /* none yet */ }
   try { await fn(); console.log('OK     ' + name); return true; }
   catch (e) { console.log('FAILED ' + name + ': ' + String(e.message).split('\n')[0]); return false; }
 }
 
 (async () => {
   const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+  // an explicit locale matters: on CI the default is invalid and Grafana's frontend crashes with "Incorrect locale information"
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, locale: 'en-US', timezoneId: 'UTC' });
   const page = await ctx.newPage();
 
   await attempt('dashboard.png', async () => {
@@ -47,7 +49,8 @@ async function attempt(name, fn) {
   });
 
   await attempt('grafana.png', async () => {
-    const g = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 1.5 });
+    const gctx = await browser.newContext({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 1.5, locale: 'en-US', timezoneId: 'UTC' });
+    const g = await gctx.newPage();
     // say what the browser itself complains about, so a failure can be diagnosed from the log
     g.on('requestfailed', (r) => console.log(`       grafana request failed: ${r.url().slice(0, 110)} ${r.failure() && r.failure().errorText}`));
     g.on('response', (r) => { if (r.status() >= 400) console.log(`       grafana HTTP ${r.status()}: ${r.url().slice(0, 110)}`); });
@@ -90,7 +93,8 @@ async function attempt(name, fn) {
     }
     if (!best) throw new Error('no trace reached ledger-service (is the ledger consuming Kafka?)');
     console.log(`       using trace ${best.id}: ${best.services} services, ${best.spans} spans`);
-    const j = await browser.newPage({ viewport: { width: 1500, height: 400 }, deviceScaleFactor: 1.5 });
+    const jctx = await browser.newContext({ viewport: { width: 1500, height: 400 }, deviceScaleFactor: 1.5, locale: 'en-US', timezoneId: 'UTC' });
+    const j = await jctx.newPage();
     await j.goto(`${jaeger}/trace/${best.id}`, { waitUntil: 'networkidle' });
     await j.waitForTimeout(4000);
     await j.screenshot({ path: path.join(out, 'jaeger.png') });
