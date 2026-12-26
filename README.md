@@ -262,6 +262,21 @@ java tools/Demo.java
 ```
 It creates one merchant and 24 payments in all states (about 1 minute) and prints the API key to sign in to the dashboard.
 
+## 8c. Integration tests on real PostgreSQL and Kafka
+
+The normal tests (`mvn test`) use in-memory H2 and need no Docker. A second set, named `*IT`, runs against real
+PostgreSQL 16 and Kafka 3.8 started by Testcontainers (the same images as docker-compose). They need Docker running:
+
+```
+mvn verify -Pintegration -pl payment-service,ledger-service -am -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+What they check that H2 cannot:
+- **The same concurrency tests on a real database.** The payment races (one capture wins), the ledger races (no deadlock, no overdraft, one booking per reference) and the outbox leader lease run again on PostgreSQL, whose row locks behave differently from H2's. The Flyway migrations and the Hibernate schema check run on PostgreSQL too.
+- **Real Kafka, one service at a time.** payment-service: events arrive with their `event-type` and `traceparent` headers and in order; a `LedgerPostingFailed` event arriving three times refunds the payment exactly once. ledger-service: a capture delivered three times is booked and announced once; an over-limit capture comes back as a failure event; a message that is not valid JSON ends up on the dead-letter topic `payment.events.DLT`.
+
+CI runs these in the "Integration tests" job. They are not claimed to cover both services in one JVM: the cross-service flow is covered by the failure test (section 8b).
+
 ## 9. Kubernetes
 Manifests are in `k8s/`. With a local cluster (Docker Desktop Kubernetes, minikube or kind):
 ```

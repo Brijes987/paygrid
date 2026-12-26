@@ -30,6 +30,29 @@ jobs:
           name: surefire-reports
           path: "**/target/surefire-reports/"
 
+  integration:
+    name: Integration tests (real PostgreSQL and Kafka)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      # Testcontainers starts postgres:16 and apache/kafka:3.8.0 in Docker (already on the runner).
+      # -Dtest=NoUnitTests skips the unit tests, which the "Build and test" job already ran.
+      - name: mvn verify -Pintegration
+        run: >
+          mvn -B -ntp verify -Pintegration -pl payment-service,ledger-service -am
+          -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false
+      - name: Keep integration test reports when something fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failsafe-reports
+          path: "**/target/failsafe-reports"
+
   ui:
     name: Dashboard (tests and build)
     runs-on: ubuntu-latest

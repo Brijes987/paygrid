@@ -30,6 +30,8 @@
     <java.version>21</java.version>
     <!-- run the services in UTC: some Postgres images reject the legacy zone name Asia/Calcutta -->
     <spring-boot.run.jvmArguments>-Duser.timezone=UTC</spring-boot.run.jvmArguments>
+    <!-- Spring Boot 3.3 manages 1.19.x; the apache/kafka container class and recent Docker engines need 1.21.x -->
+    <testcontainers.version>1.21.4</testcontainers.version>
   </properties>
 
   <dependencyManagement>
@@ -46,4 +48,25 @@
       </dependency>
     </dependencies>
   </dependencyManagement>
+
+  <!--
+    Integration tests (*IT.java) run against real PostgreSQL and Kafka in Docker (Testcontainers). They are NOT part of
+    a plain "mvn test" / "mvn verify", so that needs no Docker. Run them with:   mvn verify -Pintegration
+  -->
+  <profiles>
+    <profile>
+      <id>integration</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-failsafe-plugin</artifactId>
+            <configuration>
+              <argLine>-Duser.timezone=UTC</argLine>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>
