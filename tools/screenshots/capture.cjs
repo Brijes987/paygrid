@@ -39,8 +39,22 @@ async function attempt(name, fn) {
 
   await attempt('grafana.png', async () => {
     const g = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 1.5 });
-    await g.goto(`${grafana}/d/paygrid-overview/paygrid-overview?orgId=1&from=now-15m&to=now&kiosk`, { waitUntil: 'networkidle' });
-    await g.waitForTimeout(10000);
+    // Grafana can still be starting when the containers count as "up" and then shows "failed to load its application
+    // files". So: try a few times, kiosk view first, then the normal view, and only keep a page that really has panels.
+    const base = `${grafana}/d/paygrid-overview/paygrid-overview?orgId=1&from=now-15m&to=now`;
+    const urls = [base + '&kiosk', base, base + '&kiosk', base];
+    let good = false;
+    for (const url of urls) {
+      await g.goto(url, { waitUntil: 'load' }).catch(() => {});
+      await g.waitForTimeout(8000);
+      const broken = await g.evaluate(() => document.body.innerText.includes('failed to load its application files'));
+      const panels = await g.locator('.react-grid-item').count().catch(() => 0);
+      console.log(`       grafana try: broken=${broken}, panels=${panels}`);
+      if (!broken && panels > 0) { good = true; break; }
+      await g.waitForTimeout(10000);
+    }
+    if (!good) throw new Error('Grafana never showed the dashboard');
+    await g.waitForTimeout(12000);   // let the graphs draw
     await g.screenshot({ path: path.join(out, 'grafana.png') });
     await g.close();
   });
@@ -53,7 +67,7 @@ async function attempt(name, fn) {
     const best = traces.map((t) => ({ id: t.traceID, services: new Set(Object.values(t.processes).map((p) => p.serviceName)).size, spans: t.spans.length }))
       .sort((a, b) => b.services - a.services || b.spans - a.spans)[0];
     console.log(`       using trace ${best.id}: ${best.services} services, ${best.spans} spans`);
-    const j = await browser.newPage({ viewport: { width: 1500, height: 1000 }, deviceScaleFactor: 1.5 });
+    const j = await browser.newPage({ viewport: { width: 1500, height: 640 }, deviceScaleFactor: 1.5 });
     await j.goto(`${jaeger}/trace/${best.id}`, { waitUntil: 'networkidle' });
     await j.waitForTimeout(4000);
     await j.screenshot({ path: path.join(out, 'jaeger.png') });
