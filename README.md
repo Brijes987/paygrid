@@ -45,7 +45,7 @@ Only the gateway is public. Each service has its own PostgreSQL database. A serv
 | `infra/`           | - | `docker-compose.yml` (dev: Postgres, Redis, Kafka) and `docker-compose.full.yml` (the whole platform in containers) |
 | `k8s/`             | - | Kubernetes manifests (kustomize) |
 | `.github/`         | - | CI: tests, config validation, image builds |
-| `tools/`           | - | `WebhookReceiver.java` (fake merchant server) and `LoadTest.java` (load + correctness test). Both need only a JDK |
+| `tools/`           | - | `WebhookReceiver.java` (fake merchant server), `LoadTest.java` (load + correctness), `ChaosTest.java` (ledger-down failure test) and `Demo.java` (sample data). All need only a JDK |
 
 Design notes: `docs/adr/` (0001 ledger, 0002 outbox + saga, 0003 API gateway, 0004 fraud rules + webhooks, 0005 settlement + reconciliation, 0006 deployment + operations).
 
@@ -221,6 +221,25 @@ Options: `--payments 200 --merchants 4 --concurrency 16 --amount 10000 --gateway
 It prints throughput and p50/p95/p99 latency per call, proves that two simultaneous creates with the same Idempotency-Key
 give one payment, and (with `--ledger`) checks every merchant's ledger balance equals captured payments x (amount - 2% fee).
 In the compose stack the ledger is published on localhost only, so the balance check works there too.
+
+## 8b. Failure test and demo data
+**What happens to payments when the ledger is down?** With the whole platform running in Docker
+(`docker compose -f infra/docker-compose.full.yml --profile full up -d --build`):
+```
+java tools/ChaosTest.java
+```
+It stops the ledger container, captures 15 payments (the payment API keeps working, the outbox stores the events), starts
+the ledger again, and checks that the backlog drains through Kafka: the merchant's ledger balance is exactly right, every
+payment has exactly one ledger entry, and none was wrongly refunded. Exit code 0 means nothing was lost or booked twice.
+**Without a powerful machine:** the same two tests run on GitHub's servers. Open the repository's Actions tab, choose "Failure test", click Run workflow, and read the result there (it takes about 15 to 25 minutes, the service logs are attached if it fails).
+Without Docker (services started with `mvn spring-boot:run` in their own windows): add `--manual true`; the script tells you when to stop and start the ledger window.
+Options: `--payments 30`, `--compose <file>`, `--gateway <url>`, `--ledger <url>`. It always starts the ledger again at the end.
+
+**Fill a running system with realistic data** (for the dashboard, Grafana and Jaeger, or for screenshots):
+```
+java tools/Demo.java
+```
+It creates one merchant and 24 payments in all states (about 1 minute) and prints the API key to sign in to the dashboard.
 
 ## 9. Kubernetes
 Manifests are in `k8s/`. With a local cluster (Docker Desktop Kubernetes, minikube or kind):
