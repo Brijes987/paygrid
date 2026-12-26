@@ -39,6 +39,13 @@ async function attempt(name, fn) {
 
   await attempt('grafana.png', async () => {
     const g = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 1.5 });
+    // say what the browser itself complains about, so a failure can be diagnosed from the log
+    g.on('requestfailed', (r) => console.log(`       grafana request failed: ${r.url().slice(0, 110)} ${r.failure() && r.failure().errorText}`));
+    g.on('response', (r) => { if (r.status() >= 400) console.log(`       grafana HTTP ${r.status()}: ${r.url().slice(0, 110)}`); });
+    g.on('pageerror', (e) => console.log(`       grafana page error: ${String(e.message).slice(0, 160)}`));
+    g.on('console', (m) => { if (m.type() === 'error') console.log(`       grafana console: ${m.text().slice(0, 160)}`); });
+    const health = await fetch(`${grafana}/api/health`).then((r) => r.text()).catch((e) => 'unreachable: ' + e.message);
+    console.log('       grafana health: ' + health.replace(/\s+/g, ' ').slice(0, 120));
     // Grafana can still be starting when the containers count as "up" and then shows "failed to load its application
     // files". So: try a few times, kiosk view first, then the normal view, and only keep a page that really has panels.
     const base = `${grafana}/d/paygrid-overview/paygrid-overview?orgId=1&from=now-15m&to=now`;
@@ -67,7 +74,7 @@ async function attempt(name, fn) {
     const best = traces.map((t) => ({ id: t.traceID, services: new Set(Object.values(t.processes).map((p) => p.serviceName)).size, spans: t.spans.length }))
       .sort((a, b) => b.services - a.services || b.spans - a.spans)[0];
     console.log(`       using trace ${best.id}: ${best.services} services, ${best.spans} spans`);
-    const j = await browser.newPage({ viewport: { width: 1500, height: 640 }, deviceScaleFactor: 1.5 });
+    const j = await browser.newPage({ viewport: { width: 1500, height: 450 }, deviceScaleFactor: 1.5 });
     await j.goto(`${jaeger}/trace/${best.id}`, { waitUntil: 'networkidle' });
     await j.waitForTimeout(4000);
     await j.screenshot({ path: path.join(out, 'jaeger.png') });
