@@ -5,11 +5,15 @@ import com.paygrid.common.events.LedgerPostingFailedEvent;
 import com.paygrid.outbox.EventPublisher;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ContextConfiguration;
 
 import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -27,6 +31,14 @@ class PaymentKafkaIT {
     @Autowired PaymentService service;
     @Autowired EventPublisher publisher;
     @Autowired ObjectMapper mapper;
+    @Autowired JdbcTemplate jdbc;
+
+    /** Other tests in the same database may leave the lease held (the lease test uses a fake clock in 2030). */
+    @BeforeEach
+    void releaseAnyLease() {
+        jdbc.update("UPDATE outbox_relay_lease SET owner = 'none', expires_at = ?",
+                OffsetDateTime.of(1970, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC));
+    }
 
     private UUID capturedPayment(UUID merchant) {
         UUID id = service.create(merchant, "it-" + UUID.randomUUID(), 25_000, "INR", "kafka it").payment().getId();
