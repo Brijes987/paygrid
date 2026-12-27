@@ -9,6 +9,7 @@ import java.time.Duration;
  * @param rateLimitStore     "memory" (default, one gateway instance) or "redis" (shared across instances)
  * @param registerRatePerSec per-client-IP limit for the public merchant registration endpoint
  * @param authCacheTtl       how long a resolved API key is remembered; also the delay before a suspension takes effect
+ * @param internalToken      shared secret sent to the services as X-Internal-Token; empty = not sent (local runs)
  */
 @ConfigurationProperties(prefix = "paygrid.gateway")
 public record GatewayProperties(
@@ -17,5 +18,6 @@ public record GatewayProperties(
         String webhookServiceUrl,
         @DefaultValue("memory") String rateLimitStore,
         @DefaultValue("5") int registerRatePerSec,
-        @DefaultValue("30s") Duration authCacheTtl) {
+        @DefaultValue("30s") Duration authCacheTtl,
+        @DefaultValue("") String internalToken) {
 }

@@ -31,6 +31,8 @@ spring:
       group-id: ledger-service
       auto-offset-reset: earliest
 paygrid:
+  security:
+    internal-token: ${INTERNAL_TOKEN:}   # set = only callers sending X-Internal-Token get in (gateway, settlement)
   ledger:
     fee-bps: 200                    # platform fee, 200 basis points = 2%
     max-capture-amount: 10000000    # minor units: 100000.00 INR; larger captures are rejected

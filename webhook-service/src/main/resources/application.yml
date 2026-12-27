@@ -30,6 +30,8 @@ spring:
       group-id: webhook-service
       auto-offset-reset: earliest
 paygrid:
+  security:
+    internal-token: ${INTERNAL_TOKEN:}   # set = only callers sending X-Internal-Token get in (gateway, settlement)
   webhook:
     poll-ms: 1000
     timeout: 5s

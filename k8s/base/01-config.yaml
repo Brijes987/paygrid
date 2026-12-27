@@ -25,3 +25,16 @@ type: Opaque
 stringData:
   DB_USER: paygrid
   DB_PASSWORD: paygrid
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: paygrid-internal
+  namespace: paygrid
+  annotations:
+    note: DEV ONLY value. Shared secret the gateway (and settlement) send as X-Internal-Token so that no other pod
+      can call the services directly. Generate a long random value outside git in a real cluster.
+type: Opaque
+stringData:
+  INTERNAL_TOKEN: dev-internal-token

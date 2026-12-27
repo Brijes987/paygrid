@@ -158,7 +158,7 @@ public class LoadTest {
         try {
             String code = "MERCHANT:" + merchantId + ":PAYABLE:INR";
             HttpResponse<String> r = HTTP.send(HttpRequest.newBuilder(URI.create(
-                    ledger + "/api/v1/ledger/accounts?code=" + code)).GET().timeout(Duration.ofSeconds(10)).build(),
+                    ledger + "/api/v1/ledger/accounts?code=" + code)).header("X-Internal-Token", System.getenv().getOrDefault("INTERNAL_TOKEN", "dev-internal-token")).GET().timeout(Duration.ofSeconds(10)).build(),
                     HttpResponse.BodyHandlers.ofString());
             if (r.statusCode() != 200) return -1;
             Matcher m = Pattern.compile("\"balance\"\\s*:\\s*(-?\\d+)").matcher(r.body());

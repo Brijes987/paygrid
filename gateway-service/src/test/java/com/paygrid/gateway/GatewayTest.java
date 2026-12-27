@@ -39,6 +39,9 @@ class GatewayTest {
     }
 
     static StubServer.Response merchantHandler(StubServer.Recorded r) {
+        if (!"test-internal-token".equals(r.headers().get("x-internal-token"))) {
+            return new StubServer.Response(401, "{\"code\":\"INTERNAL_AUTH_REQUIRED\"}");   // what the real service does
+        }
         if (r.path().equals("/api/v1/merchants/internal/authenticate")) {
             Matcher m = API_KEY.matcher(r.body());
             String key = m.find() ? m.group(1) : "";
@@ -67,7 +70,8 @@ class GatewayTest {
         String idem = r.headers().get("idempotency-key");
         return new StubServer.Response(200, "{\"merchantIdSeen\":" + (seen == null ? "null" : "\"" + seen + "\"")
                 + ",\"idempotencyKey\":" + (idem == null ? "null" : "\"" + idem + "\"")
-                + ",\"requestIdSeen\":" + (r.headers().get("x-request-id") != null) + "}");
+                + ",\"requestIdSeen\":" + (r.headers().get("x-request-id") != null)
+                + ",\"internalTokenSeen\":" + ("test-internal-token".equals(r.headers().get("x-internal-token"))) + "}");
     }
 
     @DynamicPropertySource
@@ -75,6 +79,7 @@ class GatewayTest {
         registry.add("paygrid.gateway.merchant-service-url", merchants::url);
         registry.add("paygrid.gateway.payment-service-url", payments::url);
         registry.add("paygrid.gateway.webhook-service-url", payments::url);   // the stub answers any path
+        registry.add("paygrid.gateway.internal-token", () -> "test-internal-token");
     }
 
     @AfterAll
@@ -127,6 +132,30 @@ class GatewayTest {
                 .jsonPath("$.merchantIdSeen").isEqualTo(MID)
                 .jsonPath("$.idempotencyKey").isEqualTo("order-1")
                 .jsonPath("$.requestIdSeen").isEqualTo(true);
+    }
+
+    @Test
+    void servicesReceiveTheInternalTokenAndCallersCannotSupplyTheirOwn() {
+        web.get().uri("/api/v1/payments").header("X-Api-Key", "pg_live_good")
+                .header("X-Internal-Token", "guess").exchange()
+                .expectStatus().isOk()
+                .expectBody().jsonPath("$.internalTokenSeen").isEqualTo(true);   // the gateway's value replaced the guess
+    }
+
+    @Test
+    void registrationReachesMerchantServiceWithTheInternalToken() {
+        web.post().uri("/api/v1/merchants").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"name\":\"Acme\",\"email\":\"a@b.c\"}").exchange()
+                .expectStatus().isCreated();
+    }
+
+    @Test
+    void proxiedResponsesCarrySecurityHeaders() {
+        web.get().uri("/api/v1/payments").header("X-Api-Key", "pg_live_good").exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("X-Content-Type-Options", "nosniff")
+                .expectHeader().valueEquals("X-Frame-Options", "DENY")
+                .expectHeader().exists("Referrer-Policy");
     }
 
     @Test

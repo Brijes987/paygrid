@@ -227,7 +227,7 @@ docker compose -f infra\docker-compose.full.yml --profile core up -d --build
 `core` runs merchant, payment, ledger and the gateway. Use `--profile full` to add webhook and settlement, and add
 `--profile observability` for Prometheus on http://localhost:9090. The first build downloads Maven dependencies and is slow;
 later builds reuse a cache. Check progress with `docker compose -f infra\docker-compose.full.yml ps` (wait for `healthy`).
-Only the gateway (8080) is public; ledger (8083) and settlement (8085) are reachable from your machine only. Use section 4's commands against
+Only the gateway (8080) and dashboard (5173) are public; everything else, including Postgres, Kafka, the ledger and Grafana, is reachable from your machine only (see 8d). Use section 4's commands against
 http://localhost:8080. Stop with `docker compose -f infra\docker-compose.full.yml --profile full down` (add `-v` to wipe data).
 
 Metrics: every service serves `/actuator/prometheus`; in Prometheus try `http_server_requests_seconds_count`.
@@ -268,14 +268,36 @@ The normal tests (`mvn test`) use in-memory H2 and need no Docker. A second set,
 PostgreSQL 16 and Kafka 3.8 started by Testcontainers (the same images as docker-compose). They need Docker running:
 
 ```
-mvn verify -Pintegration -pl payment-service,ledger-service -am -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false
+mvn verify -Pintegration -pl payment-service,ledger-service,gateway-service -am -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
 What they check that H2 cannot:
 - **The same concurrency tests on a real database.** The payment races (one capture wins), the ledger races (no deadlock, no overdraft, one booking per reference) and the outbox leader lease run again on PostgreSQL, whose row locks behave differently from H2's. The Flyway migrations and the Hibernate schema check run on PostgreSQL too.
+- **The Redis rate limiter.** The Lua token bucket in gateway-service runs against a real Redis: the burst is allowed, then rejected with a retry hint; tokens refill; merchants have separate buckets; 60 simultaneous callers never get more than the bucket holds; and with Redis unreachable it lets requests through.
 - **Real Kafka, one service at a time.** payment-service: events arrive with their `event-type` and `traceparent` headers and in order; a `LedgerPostingFailed` event arriving three times refunds the payment exactly once. ledger-service: a capture delivered three times is booked and announced once; an over-limit capture comes back as a failure event; a message that is not valid JSON ends up on the dead-letter topic `payment.events.DLT`.
 
 CI runs these in the "Integration tests" job. They are not claimed to cover both services in one JVM: the cross-service flow is covered by the failure test (section 8b).
+
+## 8d. Security
+What protects what, and what does not (the honest version):
+
+| Layer | What it does |
+|---|---|
+| Gateway | Throws away any `X-Merchant-Id` the caller sends, checks the API key, sets the trusted id itself. Keys are stored as SHA-256 hashes and shown once. Per-merchant rate limit in **Redis** (shared by every gateway replica; if Redis is down it lets requests through rather than stopping payments). Adds `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`. |
+| Service to service | Every service refuses a request without the shared `X-Internal-Token` (checked in constant time; `/actuator/**` stays open for health checks and Prometheus). Only the gateway and settlement send it. So someone who reaches a service port on the network still cannot pretend to be a merchant. |
+| Network | In Docker, Postgres, Kafka, Prometheus, Grafana, Jaeger, the ledger and settlement listen on `127.0.0.1` only; just the gateway (8080) and dashboard (5173) are public. CI fails if a new port is published on all interfaces. |
+| Dashboard | nginx sends a strict Content-Security-Policy (scripts only from its own origin, no framing, API calls only to itself) plus `nosniff` and `no-referrer`. |
+| Webhooks | HMAC-signed deliveries and an SSRF validator that refuses private addresses. |
+
+Secrets: copy `infra/.env.example` to `infra/.env` and set `INTERNAL_TOKEN`, `DB_PASSWORD`, `GRAFANA_PASSWORD`. Without it compose uses
+dev defaults (`dev-internal-token`, `paygrid`, `admin`), fine on your laptop and never for anything real. In Kubernetes the same
+values live in the `paygrid-internal` and `paygrid-db` Secrets, marked dev-only; create them outside git in a real cluster.
+When running services straight from Maven there is no token, so the check is off.
+
+Not done, on purpose: the dashboard still keeps the API key in `sessionStorage` (a proper login needs merchant user accounts, which
+is a feature of its own; the CSP limits what an injected script could do), Kafka and Postgres inside the Docker network use plain
+passwords and no TLS, and there are no Kubernetes NetworkPolicies. The API is documented in [`docs/openapi.yaml`](docs/openapi.yaml)
+(paste it into https://editor.swagger.io).
 
 ## 9. Kubernetes
 Manifests are in `k8s/`. With a local cluster (Docker Desktop Kubernetes, minikube or kind):
@@ -318,7 +340,7 @@ for a dashboard hosted on another origin. The API key is kept in sessionStorage,
 
 ## 10. CI
 `.github/workflows/ci.yml` runs on every push and pull request: all tests (`mvn verify`, no Docker needed), validation of the
-compose and Kubernetes files, and an image build for each service.
+compose, Kubernetes and OpenAPI files, a check that no internal port is public, and an image build for each service.
 
 ## Roadmap
 1. Scaffold + Merchant Service (done)
@@ -330,6 +352,8 @@ compose and Kubernetes files, and an image build for each service.
 7. Settlement (Spring Batch) and reconciliation (done)
 8. Docker, Kubernetes, CI, load test, metrics (done)
 9. Outbox leader lease, tracing, Grafana/Jaeger, external-infra overlay (done)
-10. Merchant dashboard UI and gateway CORS (done)  <- you are here
+10. Merchant dashboard UI and gateway CORS (done)
+11. Screenshots, failure test, Testcontainers tests (done)
+12. Security hardening: internal token, closed ports, headers, Redis limiter, OpenAPI (done)  <- you are here
 
-Ideas for later: payouts in the dashboard (needs a merchant-facing settlement route), Redis rate limiting by default, an operator console.
+Ideas for later: payouts in the dashboard (needs a merchant-facing settlement route), user accounts and a real login for the dashboard, disputes, an operator console.

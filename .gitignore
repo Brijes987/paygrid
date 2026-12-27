@@ -5,3 +5,7 @@ target/
 settlement-service/data/
 node_modules/
 dist/
+
+# local secrets
+infra/.env
+.env

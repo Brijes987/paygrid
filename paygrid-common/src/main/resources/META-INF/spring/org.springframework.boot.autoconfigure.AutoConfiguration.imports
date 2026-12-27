@@ -1,1 +1,2 @@
 com.paygrid.common.GlobalExceptionHandler
+com.paygrid.common.InternalAuthAutoConfiguration

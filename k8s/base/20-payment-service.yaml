@@ -32,6 +32,11 @@ spec:
         - containerPort: 8082
           name: http
         env:
+        - name: INTERNAL_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: paygrid-internal
+              key: INTERNAL_TOKEN
         - name: JAVA_OPTS
           valueFrom:
             configMapKeyRef:

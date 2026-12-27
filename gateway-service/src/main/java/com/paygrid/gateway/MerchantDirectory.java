@@ -32,7 +32,11 @@ public class MerchantDirectory {
     private final ConcurrentHashMap<String, Cached> cache = new ConcurrentHashMap<>();
 
     public MerchantDirectory(WebClient.Builder builder, GatewayProperties props) {
-        this.client = builder.baseUrl(props.merchantServiceUrl()).build();
+        WebClient.Builder b = builder.baseUrl(props.merchantServiceUrl());
+        if (props.internalToken() != null && !props.internalToken().isBlank()) {
+            b = b.defaultHeader(ApiKeyAuthFilter.INTERNAL_HEADER, props.internalToken());
+        }
+        this.client = b.build();
         this.ttlNanos = props.authCacheTtl().toNanos();
     }
 

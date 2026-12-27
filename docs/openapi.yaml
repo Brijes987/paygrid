@@ -1,0 +1,516 @@
+openapi: 3.0.3
+info:
+  title: PayGrid public API
+  version: 0.1.0
+  description: |
+    Everything a merchant can call through the gateway (port 8080). Internal endpoints (the ledger, merchant
+    authentication, settlement) are not routed by the gateway and are not listed here.
+
+    **Authentication.** Send your API key on every call except registration:
+    `Authorization: Bearer pg_live_...` or `X-Api-Key: pg_live_...`.
+    The gateway decides who you are from the key; any `X-Merchant-Id` you send is thrown away.
+
+    **Rate limits.** Each merchant has a token bucket (default 50 requests per second). Every response carries
+    `X-RateLimit-Limit` and `X-RateLimit-Remaining`; a rejected call is `429` with `Retry-After` in seconds.
+    Registration is limited per client address.
+
+    **Amounts** are integers in the smallest currency unit (49900 = 499.00 INR).
+
+    **Webhook signature.** Each webhook delivery carries `X-PayGrid-Signature: t=<unix seconds>,v1=<hex>` where
+    `v1` is HMAC-SHA256 of `<t>.<raw body>` with the endpoint secret. Reject deliveries older than a few minutes.
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerKey: []
+  - apiKeyHeader: []
+tags:
+  - name: Merchants
+  - name: Payments
+  - name: Webhooks
+paths:
+  /api/v1/merchants:
+    post:
+      tags: [Merchants]
+      operationId: registerMerchant
+      summary: Register a merchant and receive its API key
+      description: The only call that needs no API key. The key in the response is shown once and is never stored in plain text.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegisterResponse' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/merchants/{id}:
+    get:
+      tags: [Merchants]
+      operationId: getMerchant
+      summary: Read your own merchant record
+      description: Asking for another merchant's id is `403 FORBIDDEN`.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Merchant' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/merchants/{id}/rotate-key:
+    post:
+      tags: [Merchants]
+      operationId: rotateKey
+      summary: Replace your API key
+      description: The old key stops working once the gateway's short cache expires (30 seconds at most).
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The new key, shown once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  apiKey: { type: string, example: pg_live_0123456789abcdef0123456789abcdef0123456789abcdef }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/payments:
+    post:
+      tags: [Payments]
+      operationId: createPayment
+      summary: Create a payment
+      description: |
+        Safe to retry: the same `Idempotency-Key` returns the original payment (status 200 with
+        `Idempotent-Replayed: true`) instead of creating a second one.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, example: order-7731 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePayment' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '200':
+          description: Replay of an earlier request with the same Idempotency-Key
+          headers:
+            Idempotent-Replayed: { schema: { type: string, example: 'true' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    get:
+      tags: [Payments]
+      operationId: listPayments
+      summary: List your payments, newest first
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/PaymentStatus' }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, default: 20 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/payments/{id}:
+    get:
+      tags: [Payments]
+      operationId: getPayment
+      summary: Read one payment
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/payments/{id}/events:
+    get:
+      tags: [Payments]
+      operationId: paymentHistory
+      summary: Status history of a payment, including the ledger notes
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PaymentEvent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/payments/{id}/risk:
+    get:
+      tags: [Payments]
+      operationId: paymentRisk
+      summary: The fraud assessment made when the payment was created
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Risk' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/payments/{id}/authorize:
+    post:
+      tags: [Payments]
+      operationId: authorizePayment
+      summary: CREATED to AUTHORIZED
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/PaymentOk' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/payments/{id}/capture:
+    post:
+      tags: [Payments]
+      operationId: capturePayment
+      summary: AUTHORIZED to CAPTURED
+      description: The ledger books the money asynchronously through Kafka. If the ledger refuses it, the payment is refunded automatically.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/PaymentOk' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/payments/{id}/fail:
+    post:
+      tags: [Payments]
+      operationId: failPayment
+      summary: Mark a payment FAILED
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, example: card declined }
+      responses:
+        '200': { $ref: '#/components/responses/PaymentOk' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/payments/{id}/refund:
+    post:
+      tags: [Payments]
+      operationId: refundPayment
+      summary: CAPTURED to REFUNDED
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/PaymentOk' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/webhooks/endpoints:
+    post:
+      tags: [Webhooks]
+      operationId: createWebhookEndpoint
+      summary: Register a URL to receive payment events
+      description: |
+        The signing secret is in this response only. URLs that point at private or internal addresses are refused
+        (SSRF protection).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, maxLength: 500, example: 'https://shop.example.com/hooks/paygrid' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EndpointCreated' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    get:
+      tags: [Webhooks]
+      operationId: listWebhookEndpoints
+      summary: List your webhook endpoints
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Endpoint' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/webhooks/endpoints/{id}:
+    delete:
+      tags: [Webhooks]
+      operationId: deactivateWebhookEndpoint
+      summary: Stop sending events to an endpoint
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The endpoint, now inactive
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Endpoint' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/webhooks/deliveries:
+    get:
+      tags: [Webhooks]
+      operationId: listWebhookDeliveries
+      summary: Delivery attempts, newest first
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/DeliveryStatus' }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, default: 50 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Delivery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/webhooks/deliveries/{id}/redeliver:
+    post:
+      tags: [Webhooks]
+      operationId: redeliver
+      summary: Send a failed or delivered event again
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The delivery, queued again
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Delivery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+components:
+  securitySchemes:
+    bearerKey:
+      type: http
+      scheme: bearer
+      description: Your API key, `pg_live_...`
+    apiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    PaymentOk:
+      description: The payment after the change
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Payment' }
+    Invalid:
+      description: The request body or a header is invalid
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Missing or unknown API key (`MISSING_API_KEY`, `INVALID_API_KEY`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Suspended merchant (`MERCHANT_SUSPENDED`) or someone else's record (`FORBIDDEN`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: No such record for this merchant
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: The payment is not in a state that allows this change
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Too many requests
+      headers:
+        Retry-After: { schema: { type: integer }, description: Seconds to wait }
+        X-RateLimit-Limit: { schema: { type: integer } }
+        X-RateLimit-Remaining: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      properties:
+        code: { type: string, example: INVALID_API_KEY }
+        message: { type: string }
+        timestamp: { type: string, format: date-time }
+    RegisterRequest:
+      type: object
+      required: [name, email]
+      properties:
+        name: { type: string, example: Acme Stores }
+        email: { type: string, format: email }
+        webhookUrl: { type: string, nullable: true }
+    RegisterResponse:
+      type: object
+      properties:
+        merchant: { $ref: '#/components/schemas/Merchant' }
+        apiKey: { type: string, description: "Shown once" }
+    Merchant:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+        apiKeyPrefix: { type: string }
+        status: { type: string, enum: [ACTIVE, SUSPENDED] }
+        rateLimitPerSec: { type: integer }
+    PaymentStatus:
+      type: string
+      enum: [CREATED, AUTHORIZED, CAPTURED, FAILED, REFUNDED]
+    CreatePayment:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount: { type: integer, format: int64, minimum: 1, example: 49900 }
+        currency: { type: string, enum: [INR, USD, EUR] }
+        description: { type: string, maxLength: 255 }
+    Payment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        merchantId: { type: string, format: uuid }
+        amount: { type: integer, format: int64 }
+        currency: { type: string }
+        status: { $ref: '#/components/schemas/PaymentStatus' }
+        description: { type: string, nullable: true }
+        failureReason: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    PaymentPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Payment' }
+        total: { type: integer, format: int64 }
+        page: { type: integer }
+        size: { type: integer }
+    PaymentEvent:
+      type: object
+      properties:
+        from: { $ref: '#/components/schemas/PaymentStatus' }
+        to: { $ref: '#/components/schemas/PaymentStatus' }
+        reason: { type: string, nullable: true }
+        at: { type: string, format: date-time }
+    Risk:
+      type: object
+      properties:
+        score: { type: integer }
+        decision: { type: string, enum: [ALLOW, REVIEW, DECLINE] }
+        hits:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: string }
+              score: { type: integer }
+              detail: { type: string }
+        assessedAt: { type: string, format: date-time }
+    Endpoint:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string }
+        active: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    EndpointCreated:
+      allOf:
+        - $ref: '#/components/schemas/Endpoint'
+        - type: object
+          properties:
+            secret: { type: string, description: "Signing secret, shown once" }
+    DeliveryStatus:
+      type: string
+      enum: [PENDING, DELIVERED, FAILED]
+    Delivery:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        endpointId: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        eventType: { type: string }
+        status: { $ref: '#/components/schemas/DeliveryStatus' }
+        attempts: { type: integer }
+        nextAttemptAt: { type: string, format: date-time, nullable: true }
+        lastStatusCode: { type: integer, nullable: true }
+        lastError: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        deliveredAt: { type: string, format: date-time, nullable: true }

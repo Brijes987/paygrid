@@ -32,6 +32,11 @@ spec:
         - containerPort: 8080
           name: http
         env:
+        - name: INTERNAL_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: paygrid-internal
+              key: INTERNAL_TOKEN
         - name: JAVA_OPTS
           valueFrom:
             configMapKeyRef:
@@ -53,6 +58,10 @@ spec:
           value: http://payment-service:8082
         - name: WEBHOOK_SERVICE_URL
           value: http://webhook-service:8084
+        - name: RATE_LIMIT_STORE
+          value: redis
+        - name: SPRING_DATA_REDIS_HOST
+          value: redis
         startupProbe:
           httpGet:
             path: /actuator/health

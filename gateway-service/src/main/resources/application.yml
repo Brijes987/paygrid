@@ -41,6 +41,7 @@ paygrid:
     rate-limit-store: ${RATE_LIMIT_STORE:memory}
     register-rate-per-sec: 5
     auth-cache-ttl: 30s
+    internal-token: ${INTERNAL_TOKEN:}
 logging:
   pattern:
     correlation: "[%X{traceId:-},%X{spanId:-}] "   # every log line carries the trace id

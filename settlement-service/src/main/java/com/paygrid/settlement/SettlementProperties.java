@@ -6,6 +6,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 /**
  * @param minPayout    a merchant owed less than this (minor units) is left for a later settlement
  * @param devEndpoints enables the fake bank-statement generator used for demos
+ * @param internalToken shared secret sent to the ledger as X-Internal-Token; empty = not sent
  */
 @ConfigurationProperties(prefix = "paygrid.settlement")
 public record SettlementProperties(
@@ -13,5 +14,6 @@ public record SettlementProperties(
         @DefaultValue("./data") String dataDir,
         @DefaultValue("100") long minPayout,
         @DefaultValue("1000") long retryBackoffMs,
-        @DefaultValue("false") boolean devEndpoints) {
+        @DefaultValue("false") boolean devEndpoints,
+        @DefaultValue("") String internalToken) {
 }

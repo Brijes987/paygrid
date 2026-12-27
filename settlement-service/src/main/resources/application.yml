@@ -27,11 +27,14 @@ spring:
     jdbc:
       initialize-schema: always
 paygrid:
+  security:
+    internal-token: ${INTERNAL_TOKEN:}   # set = only callers sending X-Internal-Token get in (gateway, settlement)
   settlement:
     ledger-url: ${LEDGER_URL:http://localhost:8083}
     data-dir: ${SETTLEMENT_DATA_DIR:./data}   # payout files go to <data-dir>/payouts, bank statements to <data-dir>/statements
     min-payout: 100                           # merchants owed less than this (minor units) wait for the next day
     retry-backoff-ms: 1000
+    internal-token: ${INTERNAL_TOKEN:}        # sent to the ledger as X-Internal-Token
     dev-endpoints: ${SETTLEMENT_DEV:true}     # lets you generate a fake bank statement; turn off anywhere real
     scheduler-enabled: false                  # true = run the payout job every day at 02:00 (see SettlementScheduler)
 management:

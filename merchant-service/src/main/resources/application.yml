@@ -37,3 +37,6 @@ management:
 logging:
   pattern:
     correlation: "[%X{traceId:-},%X{spanId:-}] "   # every log line carries the trace id
+paygrid:
+  security:
+    internal-token: ${INTERNAL_TOKEN:}   # set = only callers sending X-Internal-Token (the gateway) get in

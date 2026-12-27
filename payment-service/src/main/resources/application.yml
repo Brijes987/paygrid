@@ -31,6 +31,8 @@ spring:
       group-id: payment-service
       auto-offset-reset: earliest
 paygrid:
+  security:
+    internal-token: ${INTERNAL_TOKEN:}   # set = only callers sending X-Internal-Token get in (gateway, settlement)
   outbox:
     poll-ms: 500
   risk:                              # fraud rules (amounts in minor units)

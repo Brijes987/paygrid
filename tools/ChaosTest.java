@@ -150,7 +150,7 @@ public class ChaosTest {
     static long ledgerBalance(String ledger, String merchantId) {
         try {
             HttpResponse<String> r = HTTP.send(HttpRequest.newBuilder(URI.create(ledger + "/api/v1/ledger/accounts?code=MERCHANT:"
-                    + merchantId + ":PAYABLE:INR")).GET().timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+                    + merchantId + ":PAYABLE:INR")).header("X-Internal-Token", System.getenv().getOrDefault("INTERNAL_TOKEN", "dev-internal-token")).GET().timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
             if (r.statusCode() != 200) return -1;
             Matcher m = Pattern.compile("\"balance\"\\s*:\\s*(-?\\d+)").matcher(r.body());
             return m.find() ? Long.parseLong(m.group(1)) : -1;

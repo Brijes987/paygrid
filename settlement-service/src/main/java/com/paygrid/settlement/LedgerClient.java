@@ -33,7 +33,11 @@ public class LedgerClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(15000);
-        this.client = builder.baseUrl(props.ledgerUrl()).requestFactory(factory).build();
+        RestClient.Builder b = builder.baseUrl(props.ledgerUrl()).requestFactory(factory);
+        if (props.internalToken() != null && !props.internalToken().isBlank()) {
+            b = b.defaultHeader("X-Internal-Token", props.internalToken());
+        }
+        this.client = b.build();
     }
 
     public List<PayableAccount> payableAccounts(String currency, long minBalance) {

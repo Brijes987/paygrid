@@ -12,7 +12,8 @@ x-app: &app
   environment: &app-env
     JAVA_OPTS: "-Xmx200m -XX:+UseSerialGC -Duser.timezone=UTC"
     DB_USER: paygrid
-    DB_PASSWORD: paygrid
+    DB_PASSWORD: ${DB_PASSWORD:-paygrid}
+    INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}   # services refuse callers without it (the gateway sends it)
     KAFKA_BOOTSTRAP: kafka:19092
     TRACING_ENABLED: ${TRACING_ENABLED:-false}      # true => spans go to Jaeger (needs --profile observability)
     OTLP_ENDPOINT: http://jaeger:4318/v1/traces
@@ -22,8 +23,8 @@ services:
     image: postgres:16
     environment:
       POSTGRES_USER: paygrid
-      POSTGRES_PASSWORD: paygrid
-    ports: ["5432:5432"]
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-paygrid}
+    ports: ["127.0.0.1:5432:5432"]            # this machine only; containers reach it as postgres:5432
     volumes:
       - ./init-db.sql:/docker-entrypoint-initdb.d/init.sql
       - pgdata:/var/lib/postgresql/data
@@ -33,9 +34,19 @@ services:
       timeout: 5s
       retries: 20
 
+  redis:
+    image: redis:7-alpine
+    profiles: [core, full]
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   kafka:
     image: apache/kafka:3.8.0
-    ports: ["9092:9092"]
+    ports: ["127.0.0.1:9092:9092"]            # this machine only
     environment:
       KAFKA_HEAP_OPTS: "-Xmx384m -Xms256m"
       KAFKA_NODE_ID: 1
@@ -145,6 +156,10 @@ services:
       MERCHANT_SERVICE_URL: http://merchant-service:8081
       PAYMENT_SERVICE_URL: http://payment-service:8082
       WEBHOOK_SERVICE_URL: http://webhook-service:8084
+      RATE_LIMIT_STORE: redis                       # one shared budget per merchant, even with several gateways
+      SPRING_DATA_REDIS_HOST: redis
+    depends_on:
+      redis: { condition: service_healthy }
     healthcheck:
       <<: *hc8081
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
@@ -158,15 +173,16 @@ services:
   prometheus:
     image: prom/prometheus:v2.55.1
     profiles: [observability]
-    ports: ["9090:9090"]
+    ports: ["127.0.0.1:9090:9090"]
     volumes:
       - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
 
   grafana:
     image: grafana/grafana:11.3.0
     profiles: [observability]
-    ports: ["3000:3000"]                            # admin / admin, dashboard "PayGrid Overview"
+    ports: ["127.0.0.1:3000:3000"]                  # dashboard "PayGrid Overview"; admin password: GRAFANA_PASSWORD (default admin)
     environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
     volumes:
@@ -178,8 +194,8 @@ services:
     image: jaegertracing/all-in-one:1.62.0
     profiles: [observability]
     ports:
-      - "16686:16686"                               # trace UI
-      - "4318:4318"                                 # OTLP/HTTP
+      - "127.0.0.1:16686:16686"                     # trace UI
+      - "127.0.0.1:4318:4318"                       # OTLP/HTTP
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
 

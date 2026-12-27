@@ -44,7 +44,7 @@ jobs:
       # -Dtest=NoUnitTests skips the unit tests, which the "Build and test" job already ran.
       - name: mvn verify -Pintegration
         run: >
-          mvn -B -ntp verify -Pintegration -pl payment-service,ledger-service -am
+          mvn -B -ntp verify -Pintegration -pl payment-service,ledger-service,gateway-service -am
           -Dtest=NoUnitTests -Dsurefire.failIfNoSpecifiedTests=false
       - name: Keep integration test reports when something fails
         if: failure()
@@ -77,6 +77,28 @@ jobs:
       - uses: actions/checkout@v4
       - name: docker compose config
         run: docker compose -f infra/docker-compose.full.yml --profile full --profile observability config -q
+      - name: Internal ports stay on this machine only
+        run: |
+          pip install -q pyyaml
+          python3 - <<'PY'
+          import yaml
+          d = yaml.safe_load(open("infra/docker-compose.full.yml"))
+          public = {"gateway-service", "ui"}
+          bad = []
+          for name, svc in d["services"].items():
+              for port in svc.get("ports", []):
+                  if name not in public and not str(port).startswith("127.0.0.1:"):
+                      bad.append(f"{name}: {port}")
+          assert not bad, "published on all interfaces: " + ", ".join(bad)
+          for name, svc in d["services"].items():
+              if "build" in svc and name not in public:
+                  assert "INTERNAL_TOKEN" in svc.get("environment", {}), name + " has no INTERNAL_TOKEN"
+          print("ok")
+          PY
+      - name: OpenAPI file is valid
+        run: |
+          pip install -q openapi-spec-validator pyyaml
+          python3 -c "import yaml; from openapi_spec_validator import validate_spec; validate_spec(yaml.safe_load(open('docs/openapi.yaml')))"
       - name: kustomize build
         run: kubectl kustomize k8s > /dev/null
       - name: kustomize build (external Postgres/Kafka overlay)

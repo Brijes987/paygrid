@@ -31,6 +31,7 @@ import java.util.regex.Pattern;
 public class ApiKeyAuthFilter implements GlobalFilter, Ordered {
 
     static final String MERCHANT_HEADER = "X-Merchant-Id";
+    static final String INTERNAL_HEADER = "X-Internal-Token";
     static final String REQUEST_ID_HEADER = "X-Request-Id";
     private static final Pattern MERCHANT_PATH = Pattern.compile("^/api/v1/merchants/([^/]+)(/.*)?$");
 
@@ -97,6 +98,10 @@ public class ApiKeyAuthFilter implements GlobalFilter, Ordered {
             }
             ServerHttpRequest mutated = exchange.getRequest().mutate().headers(h -> {
                 h.remove(MERCHANT_HEADER);
+                h.remove(INTERNAL_HEADER);   // never let a caller choose this one either
+                if (props.internalToken() != null && !props.internalToken().isBlank()) {
+                    h.set(INTERNAL_HEADER, props.internalToken());
+                }
                 h.set(REQUEST_ID_HEADER, requestId);
                 if (merchantId != null) {
                     h.set(MERCHANT_HEADER, merchantId.toString());

@@ -5,6 +5,7 @@ resources:
 - 01-config.yaml
 - 10-postgres.yaml
 - 11-kafka.yaml
+- 11-redis.yaml
 - 20-merchant-service.yaml
 - 20-payment-service.yaml
 - 20-ledger-service.yaml
