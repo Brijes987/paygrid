@@ -1,5 +1,7 @@
 # PayGrid - Payment Orchestration & Ledger Platform
 
+[![CI](https://github.com/Brijes987/paygrid/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Brijes987/paygrid/actions/workflows/ci.yml)
+
 A multi-service payments backend built with Java 21 and Spring Boot 3: idempotent payment API with a state
 machine, a double-entry ledger, and an event-driven saga (Kafka + Transactional Outbox) that keeps them consistent.
 
@@ -397,6 +399,6 @@ compose, Kubernetes and OpenAPI files, a check that no internal port is public, 
 10. Merchant dashboard UI and gateway CORS (done)
 11. Screenshots, failure test, Testcontainers tests (done)
 12. Security hardening: internal token, closed ports, headers, Redis limiter, OpenAPI (done)
-13. Architecture diagrams and a demo script (done)  <- you are here.
+13. Architecture diagrams and a demo script (done)  <- you are here
 
 Ideas for later: payouts in the dashboard (needs a merchant-facing settlement route), user accounts and a real login for the dashboard, disputes, an operator console.
