@@ -135,6 +135,15 @@ public class ChaosTest {
             if (!r.body().contains("\"status\":\"CAPTURED\"")) notCaptured++;
         }
         System.out.printf("   payments without exactly one ledger entry: %d %s%n", notOnce, notOnce == 0 ? "[OK]" : "[FAIL]");
+        if (notOnce > 0) {   // show what the history of the first few really contains, so a failure explains itself
+            int shown = 0;
+            for (String p : ids) {
+                if (ledgerNotes(gateway, apiKey, p) != 1 && shown++ < 3) {
+                    System.out.println("   history of " + p + ": "
+                            + call("GET", gateway + "/api/v1/payments/" + p + "/events", apiKey, null, null).body());
+                }
+            }
+        }
         System.out.printf("   payments no longer CAPTURED: %d %s%n", notCaptured, notCaptured == 0 ? "[OK]" : "[FAIL]");
         return notOnce == 0 && notCaptured == 0;
     }

@@ -36,7 +36,7 @@ jobs:
         if: always()
         run: |
           docker compose -f infra/docker-compose.full.yml ps -a > compose-ps.txt || true
-          docker compose -f infra/docker-compose.full.yml logs --no-color --tail 400 > service-logs.txt || true
+          docker compose -f infra/docker-compose.full.yml logs --no-color --tail 6000 | grep -v -E '^[a-z-]+-1 +\| +[a-z0-9._-]+ = ' > service-logs.txt || true
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@v4
