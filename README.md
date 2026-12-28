@@ -10,7 +10,7 @@ machine, a double-entry ledger, and an event-driven saga (Kafka + Transactional 
 - **Back-office jobs:** Spring Batch payouts (one per merchant, currency and day) and bank reconciliation.
 - **Running it for real:** Docker and Kubernetes, CI on every push, a leader lease so payment and ledger run as several replicas, distributed tracing (OpenTelemetry, Jaeger), business metrics and a Grafana dashboard.
 - **A merchant dashboard** in React, checked in a real browser against a stub backend.
-- **Tests:** 154 Java tests across the services, 6 UI unit tests, and a load test that checks ledger balances.
+- **Tests:** over 150 Java unit and API tests, integration tests on real PostgreSQL, Kafka and Redis (Testcontainers), 6 UI unit tests, a failure test that stops the ledger mid-flight, and a load test that checks ledger balances.
 
 Not claimed: it has never handled real money or traffic, the bank is simulated, and the limits are listed in `docs/adr/0006` and `0007`.
 
@@ -18,18 +18,58 @@ Not claimed: it has never handled real money or traffic, the bank is simulated, 
 
 ```mermaid
 flowchart LR
-    client["Merchant dashboard<br/>or API client"] --> gw["API gateway :8080<br/>keys, rate limits,<br/>breakers, CORS"]
-    gw --> merchant["merchant-service :8081"]
-    gw --> payment["payment-service :8082"]
-    gw --> webhook["webhook-service :8084"]
-    payment <-->|"outbox events"| kafka[("Kafka")]
-    ledger["ledger-service :8083<br/>(internal)"] <-->|"outbox events"| kafka
+    client["Merchant dashboard (React)<br/>or API client"] -->|"API key"| gw["API gateway :8080<br/>key auth, rate limit,<br/>circuit breakers, security headers"]
+    gw <-->|"token buckets"| redis[("Redis")]
+    merchant["merchant-service<br/>keys, merchants"]
+    payment["payment-service<br/>state machine, fraud rules"]
+    webhook["webhook-service<br/>signed, retried callbacks"]
+    ledger["ledger-service<br/>double-entry"]
+    settlement["settlement-service<br/>payouts, reconciliation"]
+    gw --> merchant
+    gw --> payment
+    gw --> webhook
+    payment -->|"outbox: payment.events"| kafka{{"Kafka"}}
+    kafka -->|"capture"| ledger
+    ledger -->|"outbox: ledger.events"| kafka
+    kafka -->|"posted / failed"| payment
     kafka -->|"status events"| webhook
-    settlement["settlement-service :8085<br/>(internal)"] -->|"reads balances"| ledger
-    webhook -->|"signed callbacks"| ext["Merchant servers"]
+    settlement -->|"balances, payouts"| ledger
+    webhook -->|"HMAC-signed"| ext["Merchant servers"]
 ```
 
-Only the gateway is public. Each service has its own PostgreSQL database. A service writes its events to its own database first (the outbox) and a relay publishes them to Kafka, so a crash never loses or invents an event. Tracing, metrics and the React dashboard (`ui/`) sit around this core.
+Only the gateway (and the dashboard) are public. Every service has its own PostgreSQL database and refuses calls that do not carry the gateway's internal token. A service writes its events to its own database first (the outbox) and a relay publishes them to Kafka, so a crash never loses or invents an event. Tracing (Jaeger), metrics (Prometheus, Grafana) and the React dashboard (`ui/`) sit around this core.
+
+**What happens when a payment is captured**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant M as Merchant
+    participant G as Gateway
+    participant P as payment-service
+    participant K as Kafka
+    participant L as ledger-service
+    participant W as webhook-service
+    M->>G: POST /payments/{id}/capture (API key)
+    G->>P: forward with trusted merchant id + internal token
+    P->>P: status = CAPTURED and outbox row, one DB transaction
+    P-->>M: 200 CAPTURED
+    P->>K: relay publishes PaymentCaptured
+    K->>L: PaymentCaptured (at-least-once)
+    alt ledger accepts
+        L->>L: book debit and credit once, reference is unique
+        L->>K: LedgerPosted (via ledger outbox)
+        K->>P: LedgerPosted, history note added
+    else ledger rejects, e.g. over the limit
+        L->>K: LedgerPostingFailed
+        K->>P: LedgerPostingFailed
+        P->>P: compensate, status = REFUNDED
+    end
+    K->>W: status events
+    W->>M: signed webhook, retried with backoff
+```
+
+Images of both diagrams are in `docs/images/` (`architecture.png`, `payment-flow.png`) for slides and CVs; the Mermaid sources are `docs/architecture.mmd` and `docs/payment-flow.mmd`.
 
 ## Screenshots
 
@@ -50,6 +90,8 @@ These were taken automatically from a real run of the full stack on GitHub Actio
 **Metrics.** The provisioned Grafana dashboard from the same run: request rate and p95 latency per service, payment state transitions, fraud decisions, ledger postings, outbox backlog and which replica holds the outbox lease, JVM and connection pool, and captured amount. The 5xx panel is empty because nothing failed, and the webhook panel is empty because the demo merchant has no receiver (webhook URLs to private addresses are blocked by design).
 
 ![Grafana dashboard](docs/images/grafana.png)
+
+A 5-minute demo script is in [`docs/DEMO.md`](docs/DEMO.md).
 
 ## Modules
 | Module | Port | What it does |
@@ -227,7 +269,7 @@ docker compose -f infra\docker-compose.full.yml --profile core up -d --build
 `core` runs merchant, payment, ledger and the gateway. Use `--profile full` to add webhook and settlement, and add
 `--profile observability` for Prometheus on http://localhost:9090. The first build downloads Maven dependencies and is slow;
 later builds reuse a cache. Check progress with `docker compose -f infra\docker-compose.full.yml ps` (wait for `healthy`).
-Only the gateway (8080) and dashboard (5173) are public; everything else, including Postgres, Kafka, the ledger and Grafana, is reachable from your machine only (see 8d). Use section 4's commands against
+Only the gateway (8080) and dashboard (5173) are public; everything else, including Postgres, Kafka, the ledger and Grafana, is reachable from your machine only (see 8d). A direct call to the ledger or settlement in Docker needs `-H "X-Internal-Token: dev-internal-token"`. Use section 4's commands against
 http://localhost:8080. Stop with `docker compose -f infra\docker-compose.full.yml --profile full down` (add `-v` to wipe data).
 
 Metrics: every service serves `/actuator/prometheus`; in Prometheus try `http_server_requests_seconds_count`.
@@ -354,6 +396,7 @@ compose, Kubernetes and OpenAPI files, a check that no internal port is public, 
 9. Outbox leader lease, tracing, Grafana/Jaeger, external-infra overlay (done)
 10. Merchant dashboard UI and gateway CORS (done)
 11. Screenshots, failure test, Testcontainers tests (done)
-12. Security hardening: internal token, closed ports, headers, Redis limiter, OpenAPI (done)  <- you are here
+12. Security hardening: internal token, closed ports, headers, Redis limiter, OpenAPI (done)
+13. Interview kit: diagrams, demo script, talking points (done)  <- you are here
 
 Ideas for later: payouts in the dashboard (needs a merchant-facing settlement route), user accounts and a real login for the dashboard, disputes, an operator console.
