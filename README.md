@@ -397,6 +397,6 @@ compose, Kubernetes and OpenAPI files, a check that no internal port is public, 
 10. Merchant dashboard UI and gateway CORS (done)
 11. Screenshots, failure test, Testcontainers tests (done)
 12. Security hardening: internal token, closed ports, headers, Redis limiter, OpenAPI (done)
-13. Interview kit: diagrams, demo script, talking points (done)  <- you are here
+13. Architecture diagrams and a demo script (done)  <- you are here.
 
 Ideas for later: payouts in the dashboard (needs a merchant-facing settlement route), user accounts and a real login for the dashboard, disputes, an operator console.
