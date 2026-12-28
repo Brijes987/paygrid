@@ -58,6 +58,8 @@ spec:
           value: '1'
         - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
           value: '0'
+        - name: KAFKA_NUM_PARTITIONS
+          value: '3'    # topics auto-created by an early subscriber get the same 3 partitions the services declare
         - name: KAFKA_HEAP_OPTS
           value: -Xmx512m -Xms256m
         readinessProbe:

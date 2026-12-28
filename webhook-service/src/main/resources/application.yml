@@ -29,6 +29,8 @@ spring:
     consumer:
       group-id: webhook-service
       auto-offset-reset: earliest
+      properties:
+        metadata.max.age.ms: 30000   # notice new partitions within 30 s (the default is 5 minutes)
 paygrid:
   security:
     internal-token: ${INTERNAL_TOKEN:}   # set = only callers sending X-Internal-Token get in (gateway, settlement)
