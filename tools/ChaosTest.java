@@ -106,6 +106,10 @@ public class ChaosTest {
             ok &= balance == expected;
 
             step("6. Check every payment: exactly one ledger entry, still CAPTURED");
+            // The money is booked at this point, but the "ledger posted" note reaches each payment a moment later
+            // (ledger outbox -> Kafka -> payment service). Give those confirmations up to 90 seconds to arrive.
+            // A note that shows up TWICE is a real duplicate and is never waited for.
+            waitForConfirmations(gateway, apiKey, ids, 90_000);
             ok &= verify(gateway, apiKey, ids);
 
             step("7. Wait 20 seconds and check again for late duplicates");
@@ -125,6 +129,21 @@ public class ChaosTest {
         }
         System.out.println(ok ? "\nALL CHECKS PASSED: no payment was lost or booked twice." : "\nSOMETHING WENT WRONG (see above)");
         System.exit(ok ? 0 : 1);
+    }
+
+    static void waitForConfirmations(String gateway, String apiKey, List<String> ids, long maxMillis) throws Exception {
+        long deadline = System.currentTimeMillis() + maxMillis;
+        while (System.currentTimeMillis() < deadline) {
+            int missing = 0;
+            for (String p : ids) {
+                int notes = ledgerNotes(gateway, apiKey, p);
+                if (notes > 1) return;           // a duplicate: stop waiting, verify() reports it
+                if (notes == 0) missing++;
+            }
+            if (missing == 0) return;
+            System.out.printf("   waiting for %d ledger confirmation(s) to reach the payment service...%n", missing);
+            Thread.sleep(3000);
+        }
     }
 
     static boolean verify(String gateway, String apiKey, List<String> ids) throws Exception {
