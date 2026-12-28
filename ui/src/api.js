@@ -74,5 +74,7 @@ export const api = {
   createEndpoint: (url) => request('POST', '/api/v1/webhooks/endpoints', { body: { url } }),
   deactivateEndpoint: (id) => request('DELETE', `/api/v1/webhooks/endpoints/${id}`),
   deliveries: (status) => request('GET', `/api/v1/webhooks/deliveries?size=50${status ? `&status=${status}` : ''}`),
+  payoutSummary: (currency = 'INR') => request('GET', `/api/v1/payouts/summary?currency=${currency}`),
+  payouts: (status) => request('GET', `/api/v1/payouts?size=50${status ? `&status=${status}` : ''}`),
   redeliver: (id) => request('POST', `/api/v1/webhooks/deliveries/${id}/redeliver`)
 };

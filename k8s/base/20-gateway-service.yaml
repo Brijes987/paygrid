@@ -58,6 +58,8 @@ spec:
           value: http://payment-service:8082
         - name: WEBHOOK_SERVICE_URL
           value: http://webhook-service:8084
+        - name: SETTLEMENT_SERVICE_URL
+          value: http://settlement-service:8085
         - name: RATE_LIMIT_STORE
           value: redis
         - name: SPRING_DATA_REDIS_HOST

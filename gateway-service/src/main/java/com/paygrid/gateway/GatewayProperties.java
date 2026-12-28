@@ -16,6 +16,7 @@ public record GatewayProperties(
         String merchantServiceUrl,
         String paymentServiceUrl,
         String webhookServiceUrl,
+        @DefaultValue("http://localhost:8085") String settlementServiceUrl,
         @DefaultValue("memory") String rateLimitStore,
         @DefaultValue("5") int registerRatePerSec,
         @DefaultValue("30s") Duration authCacheTtl,

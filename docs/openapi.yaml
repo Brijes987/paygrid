@@ -27,6 +27,7 @@ tags:
   - name: Merchants
   - name: Payments
   - name: Webhooks
+  - name: Payouts
 paths:
   /api/v1/merchants:
     post:
@@ -348,6 +349,48 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/payouts:
+    get:
+      tags: [Payouts]
+      operationId: listPayouts
+      summary: Your payouts, newest first
+      description: Money sent to your bank account. Each payout covers one settlement day.
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/PayoutStatus' }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Payout' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/payouts/summary:
+    get:
+      tags: [Payouts]
+      operationId: payoutSummary
+      summary: What you are owed, what is on its way, what was paid
+      parameters:
+        - name: currency
+          in: query
+          schema: { type: string, enum: [INR, USD, EUR], default: INR }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PayoutSummary' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
 components:
   securitySchemes:
     bearerKey:
@@ -514,3 +557,30 @@ components:
         lastError: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
         deliveredAt: { type: string, format: date-time, nullable: true }
+    PayoutStatus:
+      type: string
+      description: PENDING (created), BOOKED (ledger moved the money), SENT (in the bank file), SETTLED (bank confirmed), FAILED
+      enum: [PENDING, BOOKED, SENT, SETTLED, FAILED]
+    Payout:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        currency: { type: string }
+        settlementDate: { type: string, format: date }
+        amount: { type: integer, format: int64 }
+        status: { $ref: '#/components/schemas/PayoutStatus' }
+        failureReason: { type: string, nullable: true }
+        sentAt: { type: string, format: date-time, nullable: true }
+        settledAt: { type: string, format: date-time, nullable: true }
+    PayoutSummary:
+      type: object
+      properties:
+        currency: { type: string }
+        payableBalance:
+          type: integer
+          format: int64
+          nullable: true
+          description: Owed to you now and not yet in a payout. Null if the ledger could not be asked.
+        inTransit: { type: integer, format: int64, description: In payouts the bank has not confirmed yet }
+        paidOut: { type: integer, format: int64, description: Confirmed by the bank }
+        minimumPayout: { type: integer, format: int64, description: Balances below this wait for a later day }

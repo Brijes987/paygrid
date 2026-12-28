@@ -43,6 +43,11 @@ public class RouteConfig {
                         .filters(f -> f.circuitBreaker(c -> c.setName("webhooks")
                                 .setFallbackUri("forward:/fallback/webhooks")))
                         .uri(props.webhookServiceUrl()))
+                // a merchant sees its own payouts and what it is owed (the finance API of settlement-service stays unrouted)
+                .route("payouts", r -> r.path("/api/v1/payouts/**")
+                        .filters(f -> f.circuitBreaker(c -> c.setName("payouts")
+                                .setFallbackUri("forward:/fallback/payouts")))
+                        .uri(props.settlementServiceUrl()))
                 .build();
     }
 

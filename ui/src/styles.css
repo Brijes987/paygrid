@@ -172,3 +172,11 @@ input.num-in { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) {
   .track .t-current .dot { transition: box-shadow 0.2s; }
 }
+
+.figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); background: var(--sheet); }
+.figures > div { padding: 18px 20px; display: flex; flex-direction: column; gap: 4px; }
+.figures > div + div { border-left: 1px solid var(--rule); }
+.fig-label { color: var(--muted); font-size: 13.5px; }
+.figures b { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.row.payout { grid-template-columns: 1fr 200px 140px; }
+@media (max-width: 720px) { .figures { grid-template-columns: 1fr; } .figures > div + div { border-left: 0; border-top: 1px solid var(--rule); } }

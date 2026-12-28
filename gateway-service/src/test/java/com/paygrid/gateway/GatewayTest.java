@@ -79,6 +79,7 @@ class GatewayTest {
         registry.add("paygrid.gateway.merchant-service-url", merchants::url);
         registry.add("paygrid.gateway.payment-service-url", payments::url);
         registry.add("paygrid.gateway.webhook-service-url", payments::url);   // the stub answers any path
+        registry.add("paygrid.gateway.settlement-service-url", payments::url);
         registry.add("paygrid.gateway.internal-token", () -> "test-internal-token");
     }
 
@@ -156,6 +157,12 @@ class GatewayTest {
                 .expectHeader().valueEquals("X-Content-Type-Options", "nosniff")
                 .expectHeader().valueEquals("X-Frame-Options", "DENY")
                 .expectHeader().exists("Referrer-Policy");
+    }
+
+    @Test
+    void payoutsAreRoutedForAuthenticatedMerchantsOnly() {
+        web.get().uri("/api/v1/payouts/summary").exchange().expectStatus().isUnauthorized();
+        web.get().uri("/api/v1/payouts/summary").header("X-Api-Key", "pg_live_good").exchange().expectStatus().isOk();
     }
 
     @Test

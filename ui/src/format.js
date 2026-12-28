@@ -68,3 +68,29 @@ export function buildTrack(status, events) {
   if (current && !(status === 'FAILED' || status === 'REFUNDED')) current.state = 'current';
   return steps;
 }
+
+export const PAYOUT_LABEL = {
+  PENDING: 'Being prepared', BOOKED: 'Being prepared', SENT: 'Sent to your bank', SETTLED: 'Paid', FAILED: 'Failed'
+};
+
+/** The colour class of a payout status, reusing the payment status dots. */
+export function payoutTone(status) {
+  switch (status) {
+    case 'SETTLED': return 's-captured';
+    case 'SENT': return 's-authorized';
+    case 'FAILED': return 's-failed';
+    default: return 's-created';
+  }
+}
+
+/** One plain sentence under the balance, so a merchant knows when money will move. */
+export function balanceNote(summary) {
+  if (summary.payableBalance === null || summary.payableBalance === undefined) {
+    return 'The balance is not available right now. Your payouts below are up to date.';
+  }
+  if (summary.payableBalance <= 0) return 'Nothing is waiting to be paid out.';
+  if (summary.payableBalance < summary.minimumPayout) {
+    return `Balances under ${formatMoney(summary.minimumPayout, summary.currency)} wait until they grow. Yours will be included in a later payout.`;
+  }
+  return 'This is included in your next daily payout.';
+}

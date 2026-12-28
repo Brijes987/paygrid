@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTrack, formatMoney, nextActions, pageLabel, toMinorUnits } from './format.js';
+import { balanceNote, buildTrack, formatMoney, nextActions, pageLabel, payoutTone, toMinorUnits } from './format.js';
 
 describe('money', () => {
   it('formats minor units', () => {
@@ -44,5 +44,21 @@ describe('actions and track', () => {
     expect(t.at(-1)).toMatchObject({ status: 'FAILED', state: 'end', at: 't2' });
     expect(t[0].state).toBe('done');
     expect(t[2].state).toBe('todo');
+  });
+});
+
+describe('payouts', () => {
+  it('colours statuses', () => {
+    expect(payoutTone('SETTLED')).toBe('s-captured');
+    expect(payoutTone('SENT')).toBe('s-authorized');
+    expect(payoutTone('FAILED')).toBe('s-failed');
+    expect(payoutTone('PENDING')).toBe('s-created');
+  });
+  it('explains the balance in one sentence', () => {
+    const base = { currency: 'INR', minimumPayout: 100 };
+    expect(balanceNote({ ...base, payableBalance: null })).toMatch(/not available/);
+    expect(balanceNote({ ...base, payableBalance: 0 })).toMatch(/Nothing/);
+    expect(balanceNote({ ...base, payableBalance: 50 })).toMatch(/wait until they grow/);
+    expect(balanceNote({ ...base, payableBalance: 5000 })).toMatch(/next daily payout/);
   });
 });

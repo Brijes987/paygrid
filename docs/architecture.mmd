@@ -1,0 +1,18 @@
+flowchart LR
+    client["Merchant dashboard (React)<br/>or API client"] -->|"API key"| gw["API gateway :8080<br/>key auth, rate limit,<br/>circuit breakers, security headers"]
+    gw <-->|"token buckets"| redis[("Redis")]
+    merchant["merchant-service<br/>keys, merchants"]
+    payment["payment-service<br/>state machine, fraud rules"]
+    webhook["webhook-service<br/>signed, retried callbacks"]
+    ledger["ledger-service<br/>double-entry"]
+    settlement["settlement-service<br/>payouts, reconciliation"]
+    gw --> merchant
+    gw --> payment
+    gw --> webhook
+    payment -->|"outbox: payment.events"| kafka{{"Kafka"}}
+    kafka -->|"capture"| ledger
+    ledger -->|"outbox: ledger.events"| kafka
+    kafka -->|"posted / failed"| payment
+    kafka -->|"status events"| webhook
+    settlement -->|"balances, payouts"| ledger
+    webhook -->|"HMAC-signed"| ext["Merchant servers"]

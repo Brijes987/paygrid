@@ -1,0 +1,25 @@
+sequenceDiagram
+    autonumber
+    participant M as Merchant
+    participant G as Gateway
+    participant P as payment-service
+    participant K as Kafka
+    participant L as ledger-service
+    participant W as webhook-service
+    M->>G: POST /payments/{id}/capture (API key)
+    G->>P: forward with trusted merchant id + internal token
+    P->>P: status = CAPTURED and outbox row, one DB transaction
+    P-->>M: 200 CAPTURED
+    P->>K: relay publishes PaymentCaptured
+    K->>L: PaymentCaptured (at-least-once)
+    alt ledger accepts
+        L->>L: book debit and credit once, reference is unique
+        L->>K: LedgerPosted (via ledger outbox)
+        K->>P: LedgerPosted, history note added
+    else ledger rejects, e.g. over the limit
+        L->>K: LedgerPostingFailed
+        K->>P: LedgerPostingFailed
+        P->>P: compensate, status = REFUNDED
+    end
+    K->>W: status events
+    W->>M: signed webhook, retried with backoff

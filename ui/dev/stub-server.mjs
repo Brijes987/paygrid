@@ -64,6 +64,14 @@ function assess(p) {
   return { score, decision: score >= 70 ? 'DECLINE' : score >= 40 ? 'REVIEW' : 'ALLOW', hits, assessedAt: iso(Date.now()) };
 }
 
+const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+const payouts = [
+  { id: randomUUID(), currency: 'INR', settlementDate: day(0), amount: 64000, status: 'SENT', failureReason: null, sentAt: iso(Date.now() - 3600000), settledAt: null },
+  { id: randomUUID(), currency: 'INR', settlementDate: day(1), amount: 231500, status: 'SETTLED', failureReason: null, sentAt: iso(Date.now() - 90000000), settledAt: iso(Date.now() - 80000000) },
+  { id: randomUUID(), currency: 'INR', settlementDate: day(2), amount: 280800, status: 'SETTLED', failureReason: null, sentAt: iso(Date.now() - 180000000), settledAt: iso(Date.now() - 170000000) },
+  { id: randomUUID(), currency: 'INR', settlementDate: day(3), amount: 9900, status: 'FAILED', failureReason: 'ledger refused the payout: INSUFFICIENT_FUNDS', sentAt: null, settledAt: null }
+];
+
 const ALLOWED = { CREATED: ['AUTHORIZED', 'FAILED'], AUTHORIZED: ['CAPTURED', 'FAILED'], CAPTURED: ['REFUNDED'], FAILED: [], REFUNDED: [] };
 
 function send(res, status, body, headers = {}) {
@@ -164,6 +172,13 @@ const server = http.createServer(async (req, res) => {
     if (!d) return err(res, 404, 'NOT_FOUND', 'Delivery not found');
     d.status = 'PENDING'; d.nextAttemptAt = iso(Date.now() + 5000);
     return send(res, 200, d);
+  }
+  if (req.method === 'GET' && path === '/api/v1/payouts/summary') {
+    return send(res, 200, { currency: 'INR', payableBalance: 184250, inTransit: 64000, paidOut: 512300, minimumPayout: 100 });
+  }
+  if (req.method === 'GET' && path === '/api/v1/payouts') {
+    const status = url.searchParams.get('status');
+    return send(res, 200, payouts.filter((p) => !status || p.status === status));
   }
   return err(res, 404, 'NOT_FOUND', 'No route');
 });

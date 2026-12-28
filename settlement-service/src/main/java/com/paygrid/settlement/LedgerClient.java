@@ -25,6 +25,8 @@ public class LedgerClient {
 
     record TransactionRef(UUID id) {}
 
+    record AccountBalance(long balance) {}
+
     private static final Pattern ERROR_CODE = Pattern.compile("\"code\"\\s*:\\s*\"([A-Z_]+)\"");
 
     private final RestClient client;
@@ -38,6 +40,23 @@ public class LedgerClient {
             b = b.defaultHeader("X-Internal-Token", props.internalToken());
         }
         this.client = b.build();
+    }
+
+    /** What the ledger says we owe this merchant right now. A merchant with no account yet is owed nothing. */
+    public long payableBalance(UUID merchantId, String currency) {
+        try {
+            AccountBalance account = client.get()
+                    .uri(uri -> uri.path("/api/v1/ledger/accounts")
+                            .queryParam("code", "MERCHANT:" + merchantId + ":PAYABLE:" + currency)
+                            .build())
+                    .retrieve()
+                    .body(AccountBalance.class);
+            return account == null ? 0 : account.balance();
+        } catch (HttpClientErrorException.NotFound e) {
+            return 0;
+        } catch (RestClientException e) {
+            throw new LedgerUnavailableException("Could not read the balance from the ledger: " + e.getMessage(), e);
+        }
     }
 
     public List<PayableAccount> payableAccounts(String currency, long minBalance) {

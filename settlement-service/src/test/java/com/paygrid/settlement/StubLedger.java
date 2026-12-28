@@ -42,6 +42,7 @@ final class StubLedger {
         }));
         server.createContext("/api/v1/ledger/accounts/payable", this::payable);
         server.createContext("/api/v1/ledger/payouts", this::payout);
+        server.createContext("/api/v1/ledger/accounts", this::account);
         server.start();
     }
 
@@ -83,6 +84,24 @@ final class StubLedger {
                         + "\",\"currency\":\"" + currency + "\",\"balance\":" + o.balance() + "}")
                 .collect(Collectors.joining(",", "[", "]"));
         respond(ex, 200, json);
+    }
+
+    /** GET /accounts?code=MERCHANT:{id}:PAYABLE:INR: the balance if the merchant is in owes(), 404 otherwise. */
+    private void account(HttpExchange ex) throws IOException {
+        if (ex.getRequestURI().getPath().endsWith("/payable")) {   // handled by the longer context
+            payable(ex);
+            return;
+        }
+        String q = ex.getRequestURI().getRawQuery();
+        String code = q == null ? "" : java.net.URLDecoder.decode(q.replace("code=", ""), StandardCharsets.UTF_8);
+        for (Owed o : owed) {
+            if (code.equals("MERCHANT:" + o.merchantId() + ":PAYABLE:INR")) {
+                respond(ex, 200, "{\"id\":\"" + UUID.randomUUID() + "\",\"code\":\"" + code
+                        + "\",\"balance\":" + o.balance() + "}");
+                return;
+            }
+        }
+        respond(ex, 404, "{\"code\":\"NOT_FOUND\"}");
     }
 
     private void payout(HttpExchange ex) throws IOException {

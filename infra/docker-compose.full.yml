@@ -156,6 +156,7 @@ services:
       MERCHANT_SERVICE_URL: http://merchant-service:8081
       PAYMENT_SERVICE_URL: http://payment-service:8082
       WEBHOOK_SERVICE_URL: http://webhook-service:8084
+      SETTLEMENT_SERVICE_URL: http://settlement-service:8085
       RATE_LIMIT_STORE: redis                       # one shared budget per merchant, even with several gateways
       SPRING_DATA_REDIS_HOST: redis
     depends_on:

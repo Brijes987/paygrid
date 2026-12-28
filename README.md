@@ -11,8 +11,8 @@ machine, a double-entry ledger, and an event-driven saga (Kafka + Transactional 
 - **Edge and safety:** an API gateway with key authentication, per-merchant rate limits, circuit breakers and CORS. Merchants cannot choose their own identity. Webhooks are HMAC-signed and URLs are checked against SSRF.
 - **Back-office jobs:** Spring Batch payouts (one per merchant, currency and day) and bank reconciliation.
 - **Running it for real:** Docker and Kubernetes, CI on every push, a leader lease so payment and ledger run as several replicas, distributed tracing (OpenTelemetry, Jaeger), business metrics and a Grafana dashboard.
-- **A merchant dashboard** in React, checked in a real browser against a stub backend.
-- **Tests:** over 150 Java unit and API tests, integration tests on real PostgreSQL, Kafka and Redis (Testcontainers), 6 UI unit tests, a failure test that stops the ledger mid-flight, and a load test that checks ledger balances.
+- **A merchant dashboard** in React (payments, payouts, webhooks), checked in a real browser against a stub backend.
+- **Tests:** over 150 Java unit and API tests, integration tests on real PostgreSQL, Kafka and Redis (Testcontainers), 8 UI unit tests, a failure test that stops the ledger mid-flight, and a load test that checks ledger balances.
 
 Not claimed: it has never handled real money or traffic, the bank is simulated, and the limits are listed in `docs/adr/0006` and `0007`.
 
@@ -200,6 +200,13 @@ Copy `apiKey` from the response (it is shown once), then:
 curl -X POST http://localhost:8080/api/v1/payments -H "Authorization: Bearer API_KEY" -H "Idempotency-Key: gw-1" -H "Content-Type: application/json" -d "{\"amount\":49900,\"currency\":\"INR\"}"
 curl http://localhost:8080/api/v1/payments -H "Authorization: Bearer API_KEY"
 ```
+Merchants can also see their own payouts and what they are owed (needs settlement-service running, `--profile full` in Docker):
+```
+curl http://localhost:8080/api/v1/payouts/summary -H "Authorization: Bearer API_KEY"
+curl http://localhost:8080/api/v1/payouts -H "Authorization: Bearer API_KEY"
+```
+The dashboard has a Payouts page for the same data. This is separate from the finance-team settlement API in section 6, which has no gateway route.
+
 Things to try:
 - No key, or a wrong key: `401`. Sending your own `X-Merchant-Id`: ignored, the gateway overwrites it.
 - `curl -X POST http://localhost:8080/api/v1/merchants/internal/authenticate` and `curl http://localhost:8080/api/v1/ledger/trial-balance`: `404`, they are not exposed.
