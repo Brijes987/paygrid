@@ -80,6 +80,7 @@ class GatewayTest {
         registry.add("paygrid.gateway.payment-service-url", payments::url);
         registry.add("paygrid.gateway.webhook-service-url", payments::url);   // the stub answers any path
         registry.add("paygrid.gateway.settlement-service-url", payments::url);
+        registry.add("paygrid.gateway.ledger-service-url", payments::url);
         registry.add("paygrid.gateway.internal-token", () -> "test-internal-token");
     }
 
@@ -163,6 +164,19 @@ class GatewayTest {
     void payoutsAreRoutedForAuthenticatedMerchantsOnly() {
         web.get().uri("/api/v1/payouts/summary").exchange().expectStatus().isUnauthorized();
         web.get().uri("/api/v1/payouts/summary").header("X-Api-Key", "pg_live_good").exchange().expectStatus().isOk();
+    }
+
+    @Test
+    void disputesAreRoutedForMerchantsButTheLedgerItselfIsNot() {
+        web.get().uri("/api/v1/disputes").exchange().expectStatus().isUnauthorized();
+        web.get().uri("/api/v1/disputes").header("X-Api-Key", "pg_live_good").exchange()
+                .expectStatus().isOk()
+                .expectBody().jsonPath("$.merchantIdSeen").isEqualTo(MID);
+        // the platform side of disputes and the rest of the ledger have no route at all
+        web.get().uri("/api/v1/ledger/disputes/" + java.util.UUID.randomUUID()).header("X-Api-Key", "pg_live_good")
+                .exchange().expectStatus().isNotFound();
+        web.post().uri("/api/v1/ledger/disputes").header("X-Api-Key", "pg_live_good")
+                .exchange().expectStatus().isNotFound();
     }
 
     @Test

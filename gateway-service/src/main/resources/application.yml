@@ -39,6 +39,7 @@ paygrid:
     payment-service-url: ${PAYMENT_SERVICE_URL:http://localhost:8082}
     webhook-service-url: ${WEBHOOK_SERVICE_URL:http://localhost:8084}
     settlement-service-url: ${SETTLEMENT_SERVICE_URL:http://localhost:8085}
+    ledger-service-url: ${LEDGER_SERVICE_URL:http://localhost:8083}
     rate-limit-store: ${RATE_LIMIT_STORE:memory}
     register-rate-per-sec: 5
     auth-cache-ttl: 30s

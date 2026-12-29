@@ -28,6 +28,9 @@ tags:
   - name: Payments
   - name: Webhooks
   - name: Payouts
+    description: Money sent to your bank
+  - name: Disputes
+    description: Chargebacks raised by a cardholder's bank
 paths:
   /api/v1/merchants:
     post:
@@ -391,6 +394,76 @@ paths:
         '400': { $ref: '#/components/responses/Invalid' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/disputes:
+    get:
+      tags: [Disputes]
+      operationId: listDisputes
+      summary: Your disputes, newest first
+      description: >
+        A dispute (chargeback) is a cardholder's bank asking for money back. While it is open, the disputed amount is
+        held and is not paid out to you. If you win it comes back to you, if you lose it goes to the cardholder.
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/DisputeStatus' }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Dispute' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/disputes/{id}:
+    get:
+      tags: [Disputes]
+      operationId: getDispute
+      summary: One of your disputes
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dispute' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/disputes/{id}/evidence:
+    post:
+      tags: [Disputes]
+      operationId: submitDisputeEvidence
+      summary: Answer a dispute
+      description: Send your side once, while the dispute is waiting for your response. The dispute moves to UNDER_REVIEW.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        '200':
+          description: The dispute, now under review
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dispute' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
 components:
   securitySchemes:
     bearerKey:
@@ -572,6 +645,23 @@ components:
         failureReason: { type: string, nullable: true }
         sentAt: { type: string, format: date-time, nullable: true }
         settledAt: { type: string, format: date-time, nullable: true }
+    DisputeStatus:
+      type: string
+      description: NEEDS_RESPONSE (you may send evidence), UNDER_REVIEW (evidence is in), WON, LOST
+      enum: [NEEDS_RESPONSE, UNDER_REVIEW, WON, LOST]
+    Dispute:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        paymentId: { type: string, format: uuid }
+        currency: { type: string }
+        amount: { type: integer, format: int64, description: Minor units; held until the dispute is decided }
+        reason: { type: string, enum: [FRAUDULENT, PRODUCT_NOT_RECEIVED, DUPLICATE, OTHER] }
+        status: { $ref: '#/components/schemas/DisputeStatus' }
+        evidence: { type: string, nullable: true }
+        openedAt: { type: string, format: date-time }
+        evidenceAt: { type: string, format: date-time, nullable: true }
+        closedAt: { type: string, format: date-time, nullable: true }
     PayoutSummary:
       type: object
       properties:

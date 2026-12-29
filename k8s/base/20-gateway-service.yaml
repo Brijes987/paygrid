@@ -60,6 +60,8 @@ spec:
           value: http://webhook-service:8084
         - name: SETTLEMENT_SERVICE_URL
           value: http://settlement-service:8085
+        - name: LEDGER_SERVICE_URL
+          value: http://ledger-service:8083
         - name: RATE_LIMIT_STORE
           value: redis
         - name: SPRING_DATA_REDIS_HOST

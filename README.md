@@ -265,6 +265,29 @@ curl http://localhost:8085/api/v1/settlement/reconciliations/RUN_ID
 ```
 Running the payout again the same day creates nothing new (idempotent).
 
+## 6b. Disputes (chargebacks)
+A dispute is a cardholder's bank asking for money back on a captured payment. The ledger holds the money the moment the
+dispute is opened, so it cannot be paid out while the decision is open. If the merchant wins, the money goes back to its
+balance. If it loses, the money goes to the cardholder. The platform opens and decides disputes on the ledger API
+(port 8083, internal, not routed by the gateway). The merchant sees and answers its own disputes through the gateway.
+
+Open a dispute (use a real `paymentId` and `merchantId` from a captured payment; in Docker add `-H "X-Internal-Token: dev-internal-token"`):
+```
+curl -X POST http://localhost:8083/api/v1/ledger/disputes -H "Content-Type: application/json" -d "{\"paymentId\":\"PAYMENT_ID\",\"merchantId\":\"MERCHANT_ID\",\"amount\":30000,\"currency\":\"INR\",\"reason\":\"FRAUDULENT\"}"
+```
+The merchant side, through the gateway:
+```
+curl http://localhost:8080/api/v1/disputes -H "Authorization: Bearer YOUR_API_KEY"
+curl -X POST http://localhost:8080/api/v1/disputes/DISPUTE_ID/evidence -H "Authorization: Bearer YOUR_API_KEY" -H "Content-Type: application/json" -d "{\"text\":\"Delivered on 3 Dec, signed for by the customer.\"}"
+```
+The decision from the card network (`WON` or `LOST`; repeating the same decision changes nothing, the opposite one is refused):
+```
+curl -X POST http://localhost:8083/api/v1/ledger/disputes/DISPUTE_ID/resolve -H "Content-Type: application/json" -d "{\"outcome\":\"LOST\"}"
+```
+If the merchant was already paid out, the part it no longer has becomes a receivable (it owes that money to the platform).
+Not modelled yet: a chargeback fee, collecting a receivable from future sales, and a deadline that loses the dispute
+automatically. The design is in [ADR 0008](docs/adr/0008-disputes.md).
+
 ## 7. Run everything in Docker
 Stop the small dev stack first (same ports): `docker compose -f infra\docker-compose.yml down`.
 
@@ -424,6 +447,8 @@ compose, Kubernetes and OpenAPI files, a check that no internal port is public, 
 10. Merchant dashboard UI and gateway CORS (done)
 11. Screenshots, failure test, Testcontainers tests (done)
 12. Security hardening: internal token, closed ports, headers, Redis limiter, OpenAPI (done)
-13. Architecture diagrams and a demo script (done)  <- you are here
+13. Architecture diagrams and a demo script (done)
+14. Payouts in the merchant dashboard (done)
+15. Disputes (chargebacks) in the ledger (done)  <- you are here
 
-Ideas for later: payouts in the dashboard (needs a merchant-facing settlement route), user accounts and a real login for the dashboard, disputes, an operator console.
+Ideas for later: user accounts and a real login for the dashboard, a disputes page in the dashboard, an operator console, a chargeback fee and recovering what a merchant owes from its future sales.

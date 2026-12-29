@@ -15,7 +15,7 @@ import java.time.Duration;
 
 /**
  * Only what is listed here is reachable from outside. The internal authenticate endpoint
- * (/api/v1/merchants/internal/...) and the whole ledger API deliberately have no route, so they answer 404.
+ * (/api/v1/merchants/internal/...) and the ledger API (except the merchant's own /api/v1/disputes) deliberately have no route, so they answer 404.
  */
 @Configuration
 public class RouteConfig {
@@ -48,6 +48,12 @@ public class RouteConfig {
                         .filters(f -> f.circuitBreaker(c -> c.setName("payouts")
                                 .setFallbackUri("forward:/fallback/payouts")))
                         .uri(props.settlementServiceUrl()))
+                // a merchant sees and answers its own disputes. Only /api/v1/disputes is routed to the ledger-service:
+                // the rest of the ledger API, including the platform side of disputes, stays unreachable from outside.
+                .route("disputes", r -> r.path("/api/v1/disputes/**")
+                        .filters(f -> f.circuitBreaker(c -> c.setName("disputes")
+                                .setFallbackUri("forward:/fallback/disputes")))
+                        .uri(props.ledgerServiceUrl()))
                 .build();
     }
 
