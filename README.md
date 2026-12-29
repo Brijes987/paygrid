@@ -293,6 +293,20 @@ It prints throughput and p50/p95/p99 latency per call, proves that two simultane
 give one payment, and (with `--ledger`) checks every merchant's ledger balance equals captured payments x (amount - 2% fee).
 In the compose stack the ledger is published on localhost only, so the balance check works there too.
 
+**A real result.** The "Failure test" workflow (Actions tab, Run workflow) runs this against the whole platform in Docker on a
+single GitHub-hosted runner. One run with 500 payments, 8 merchants and 16 in flight at once:
+
+| | |
+|---|---|
+| Payments fully captured | 500 of 500 in 13.9 s (about 36 payments/s, roughly 144 API requests/s) |
+| Latency per call | p50 100 to 143 ms, p95 222 to 285 ms (one create outlier at p99 1.2 s while the services warmed up) |
+| Retries | 500 repeated creates with the same Idempotency-Key, 0 returned a different payment |
+| Money | all 8 merchant ledger balances exactly as expected, nothing lost or booked twice |
+| Errors | none, no rate limiting |
+
+This is a correctness check under concurrency on one small machine (the services, PostgreSQL, Kafka and the test itself all
+share it), not a capacity claim. The numbers will differ on other hardware.
+
 ## 8b. Failure test and demo data
 **What happens to payments when the ledger is down?** With the whole platform running in Docker
 (`docker compose -f infra/docker-compose.full.yml --profile full up -d --build`):
