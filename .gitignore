@@ -9,3 +9,5 @@ dist/
 # local secrets
 infra/.env
 .env
+key.txt
+ids.txt

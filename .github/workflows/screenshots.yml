@@ -30,7 +30,7 @@ jobs:
           prometheus grafana jaeger
 
       - name: Fill it with sample data
-        run: java tools/Demo.java --key-file key.txt
+        run: java tools/Demo.java --key-file key.txt --ids-file ids.txt
 
       - name: Let Prometheus collect a few samples
         run: sleep 60
@@ -41,6 +41,25 @@ jobs:
           curl -sS -X POST http://localhost:8085/api/v1/settlement/runs \
             -H "X-Internal-Token: dev-internal-token" -H "Content-Type: application/json" -d '{}' || true
           echo
+
+      - name: Open a few disputes so the Disputes page has something to show
+        run: |
+          # one waiting for the merchant, one with evidence sent, one that the merchant won
+          KEY="$(cat key.txt)"
+          open() {
+            curl -sS -X POST http://localhost:8083/api/v1/ledger/disputes \
+              -H "X-Internal-Token: dev-internal-token" -H "Content-Type: application/json" \
+              -d "{\"paymentId\":\"$1\",\"merchantId\":\"$2\",\"amount\":$3,\"currency\":\"INR\",\"reason\":\"$4\"}" | jq -r .id
+          }
+          read -r P1 M1 < <(sed -n 1p ids.txt); read -r P2 M2 < <(sed -n 2p ids.txt); read -r P3 M3 < <(sed -n 3p ids.txt)
+          D1=$(open "$P1" "$M1" 2000 PRODUCT_NOT_RECEIVED)
+          D2=$(open "$P2" "$M2" 3000 FRAUDULENT)
+          D3=$(open "$P3" "$M3" 4000 DUPLICATE)
+          echo "disputes: $D1 $D2 $D3"
+          curl -sS -X POST "http://localhost:8080/api/v1/disputes/$D2/evidence" -H "Authorization: Bearer $KEY" \
+            -H "Content-Type: application/json" -d '{"text":"Delivered on 3 Dec, signed for by the customer."}' > /dev/null || true
+          curl -sS -X POST "http://localhost:8083/api/v1/ledger/disputes/$D3/resolve" \
+            -H "X-Internal-Token: dev-internal-token" -H "Content-Type: application/json" -d '{"outcome":"WON"}' > /dev/null || true
 
       - name: Take the screenshots
         working-directory: tools/screenshots

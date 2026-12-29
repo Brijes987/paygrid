@@ -20,13 +20,15 @@ public class Demo {
     static final HttpClient HTTP = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(5)).build();
     static final Pattern ID = Pattern.compile("\"id\"\\s*:\\s*\"([0-9a-fA-F-]{36})\"");
+    static final Pattern MERCHANT = Pattern.compile("\"merchantId\"\\s*:\\s*\"([0-9a-fA-F-]{36})\"");
     static final Pattern KEY = Pattern.compile("\"apiKey\"\\s*:\\s*\"([^\"]+)\"");
 
     public static void main(String[] args) throws Exception {
-        String gateway = "http://localhost:8080", keyFile = null;
+        String gateway = "http://localhost:8080", keyFile = null, idsFile = null;
         for (int i = 0; i + 1 < args.length; i += 2) {
             if (args[i].equals("--gateway")) gateway = args[i + 1];
             if (args[i].equals("--key-file")) keyFile = args[i + 1];
+            if (args[i].equals("--ids-file")) idsFile = args[i + 1];
         }
         String run = Long.toString(System.currentTimeMillis(), 36);
 
@@ -45,12 +47,17 @@ public class Demo {
         // fate of each payment: C captured, A authorized only, N new only, F failed, R refunded
         String fates = "CCCCCCCCCCCCAAAANNFFRR" + "CC";
         int n = fates.length();
+        StringBuilder captured = new StringBuilder();   // "paymentId merchantId" of the first captured payments, for scripts (dispute screenshot)
         for (int i = 0; i < n; i++) {
             long amount = (i == 7) ? 6_000_000 : 4_900 + (i * 7_919L % 250_000);   // payment 7 trips the high-amount rule
             String body = "{\"amount\":" + amount + ",\"currency\":\"" + cur[i % cur.length] + "\",\"description\":\"" + what[i % what.length] + "\"}";
             HttpResponse<String> c = call("POST", gateway + "/api/v1/payments", apiKey, "demo-" + run + "-" + i, body);
             Matcher id = ID.matcher(c.body());
             if (c.statusCode() != 201 || !id.find()) { System.out.println("create failed: " + c.statusCode() + " " + c.body()); System.exit(1); }
+            if (i < 3) {
+                Matcher mid = MERCHANT.matcher(c.body());
+                if (mid.find()) captured.append(id.group(1)).append(' ').append(mid.group(1)).append('\n');
+            }
             String pay = gateway + "/api/v1/payments/" + id.group(1);
             char fate = fates.charAt(i);
             if (fate == 'F') call("POST", pay + "/fail", apiKey, null, "{\"reason\":\"card declined by issuer\"}");
@@ -60,6 +67,7 @@ public class Demo {
             System.out.printf("%2d/%d  %s  %s%n", i + 1, n, fate, what[i % what.length]);
             Thread.sleep(2000);
         }
+        if (idsFile != null) java.nio.file.Files.writeString(java.nio.file.Path.of(idsFile), captured.toString());
         System.out.println("\nDone. Sign in to the dashboard with this API key (shown only once):\n\n  " + apiKey + "\n");
     }
 
