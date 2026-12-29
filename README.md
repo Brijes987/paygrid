@@ -85,6 +85,10 @@ These were taken automatically from a real run of the full stack on GitHub Actio
 
 ![Payment detail](docs/images/payment-detail.png)
 
+**Payouts.** What a merchant sees of its money: what is owed now, what is on its way to the bank and what has been paid, with the payout history. Taken right after the daily payout ran, so the balance has moved into a payout that was sent to the bank. "Owed to you now" is zero, and "Paid to your bank" stays zero until the bank confirms.
+
+![Payouts](docs/images/payouts.png)
+
 **One request across four services.** A single trace from the gateway through payment-service, then webhook-service and ledger-service over Kafka, and back. The trace id travels in the outbox row and a Kafka header.
 
 ![Jaeger trace](docs/images/jaeger.png)
@@ -317,7 +321,7 @@ It stops the ledger container, captures 15 payments (the payment API keeps worki
 the ledger again, and checks that the backlog drains through Kafka: the merchant's ledger balance is exactly right, every
 payment has exactly one ledger entry, and none was wrongly refunded. Exit code 0 means nothing was lost or booked twice.
 **Without a powerful machine:** the same two tests run on GitHub's servers. Open the repository's Actions tab, choose "Failure test", click Run workflow, and read the result there (it takes about 15 to 25 minutes, the service logs are attached if it fails).
-**Screenshots:** the "Screenshots" workflow (Actions tab, Run workflow) starts the platform with Grafana and Jaeger, fills it with `Demo.java`, and attaches `dashboard.png`, `payment-detail.png`, `grafana.png` and `jaeger.png` to the run.
+**Screenshots:** the "Screenshots" workflow (Actions tab, Run workflow) starts the platform with Grafana and Jaeger, fills it with `Demo.java`, and attaches `dashboard.png`, `payment-detail.png`, `payouts.png`, `grafana.png` and `jaeger.png` to the run.
 Without Docker (services started with `mvn spring-boot:run` in their own windows): add `--manual true`; the script tells you when to stop and start the ledger window.
 Options: `--payments 30`, `--compose <file>`, `--gateway <url>`, `--ledger <url>`. It always starts the ledger again at the end.
 
