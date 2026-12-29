@@ -4,8 +4,24 @@ name: Failure test
 # stops the ledger while payments are captured, starts it again, and checks nothing was lost or booked twice.
 # Then runs the load test with its ledger balance check.
 # Run it by hand: Actions tab -> "Failure test" -> Run workflow.
+# For a bigger load run, choose the numbers when you press Run workflow (defaults give the usual small run).
+# Untick "Run the failure test" to skip straight to the load test.
 on:
   workflow_dispatch:
+    inputs:
+      payments:
+        description: Payments in the load test
+        default: "100"
+      merchants:
+        description: Merchants to spread them over (each is limited to 50 requests per second)
+        default: "4"
+      concurrency:
+        description: Payments in flight at once
+        default: "8"
+      run_failure_test:
+        description: Run the failure test first
+        type: boolean
+        default: true
 
 jobs:
   chaos:
@@ -27,10 +43,19 @@ jobs:
           postgres kafka merchant-service payment-service ledger-service webhook-service gateway-service
 
       - name: Failure test (stop the ledger, capture payments, start it again)
+        if: ${{ inputs.run_failure_test }}
         run: java tools/ChaosTest.java --compose infra/docker-compose.full.yml --payments 15
 
       - name: Load test with ledger balance check
-        run: java tools/LoadTest.java --ledger http://localhost:8083 --merchants 4 --payments 100 --concurrency 8
+        env:
+          PAYMENTS: ${{ inputs.payments }}
+          MERCHANTS: ${{ inputs.merchants }}
+          CONCURRENCY: ${{ inputs.concurrency }}
+        run: |
+          for v in "$PAYMENTS" "$MERCHANTS" "$CONCURRENCY"; do
+            case "$v" in ''|*[!0-9]*) echo "Not a whole number: '$v'"; exit 1;; esac
+          done
+          java tools/LoadTest.java --ledger http://localhost:8083 --merchants "$MERCHANTS" --payments "$PAYMENTS" --concurrency "$CONCURRENCY"
 
       - name: Collect service logs
         if: always()
