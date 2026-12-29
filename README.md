@@ -89,6 +89,10 @@ These were taken automatically from a real run of the full stack on GitHub Actio
 
 ![Payouts](docs/images/payouts.png)
 
+**Disputes.** A customer's bank asking for money back. The merchant sees what is on hold, what each dispute is about and what happened to the money. It can answer a dispute that needs a response. Three disputes are shown here: one the merchant won (the money returned to its balance), one with evidence sent and one waiting for a response.
+
+![Disputes](docs/images/disputes.png)
+
 **One request across four services.** A single trace from the gateway through payment-service, then webhook-service and ledger-service over Kafka, and back. The trace id travels in the outbox row and a Kafka header.
 
 ![Jaeger trace](docs/images/jaeger.png)
