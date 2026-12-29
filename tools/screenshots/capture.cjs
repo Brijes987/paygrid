@@ -1,4 +1,4 @@
-// Takes the README screenshots: dashboard, payment detail, Grafana, Jaeger. Each one is tried on its own, so a failure
+// Takes the README screenshots: dashboard, payment detail, payouts, Grafana, Jaeger. Each one is tried on its own, so a failure
 // in one does not lose the others.
 //   node capture.cjs --key pg_live_... --out ../../docs/images [--ui http://localhost:5173] [--grafana http://localhost:3000] [--jaeger http://localhost:16686]
 const { chromium } = require('playwright');
@@ -46,6 +46,15 @@ async function attempt(name, fn) {
     }
     if (!booked) throw new Error('the ledger never showed the payment as booked');
     await page.screenshot({ path: path.join(out, 'payment-detail.png') });
+  });
+
+  await attempt('payouts.png', async () => {
+    await page.goto(ui);
+    await page.waitForSelector('.row.item', { timeout: 30000 });
+    await page.click('button.nav:has-text("Payouts")');
+    await page.waitForSelector('.row.payout', { timeout: 20000 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(out, 'payouts.png') });
   });
 
   await attempt('grafana.png', async () => {

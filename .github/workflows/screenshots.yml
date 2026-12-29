@@ -26,7 +26,7 @@ jobs:
       - name: Build and start the platform with Grafana and Jaeger
         run: >
           docker compose -f infra/docker-compose.full.yml up -d --build --wait --wait-timeout 1200
-          postgres kafka merchant-service payment-service ledger-service webhook-service gateway-service ui
+          postgres kafka merchant-service payment-service ledger-service webhook-service settlement-service gateway-service ui
           prometheus grafana jaeger
 
       - name: Fill it with sample data
@@ -34,6 +34,13 @@ jobs:
 
       - name: Let Prometheus collect a few samples
         run: sleep 60
+
+      - name: Run the daily payout so the Payouts page has something to show
+        run: |
+          # the ledger has booked the demo captures by now; settlement is internal, so it needs the internal token
+          curl -sS -X POST http://localhost:8085/api/v1/settlement/runs \
+            -H "X-Internal-Token: dev-internal-token" -H "Content-Type: application/json" -d '{}' || true
+          echo
 
       - name: Take the screenshots
         working-directory: tools/screenshots
