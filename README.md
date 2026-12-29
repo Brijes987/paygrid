@@ -108,7 +108,7 @@ A 5-minute demo script is in [`docs/DEMO.md`](docs/DEMO.md).
 |---|---|---|
 | `paygrid-common`   | - | shared error model, event contracts |
 | `paygrid-outbox`   | - | Transactional Outbox library (outbox table, relay, Kafka publisher) |
-| `merchant-service` | 8081 | merchant onboarding, hashed API keys |
+| `merchant-service` | 8081 | merchant onboarding, hashed API keys, dashboard sign-in (passwords, sessions) |
 | `payment-service`  | 8082 | payments, state machine, idempotency, optimistic locking, fraud rules, emits `PaymentCaptured` and a status event per transition |
 | `ledger-service`   | 8083 | double-entry ledger, ordered locking, books captures, emits `LedgerPosted`/`LedgerPostingFailed` |
 | `webhook-service`  | 8084 | merchant webhook endpoints, signed callbacks, retries with backoff, redelivery |
@@ -356,7 +356,7 @@ Options: `--payments 30`, `--compose <file>`, `--gateway <url>`, `--ledger <url>
 ```
 java tools/Demo.java
 ```
-It creates one merchant and 24 payments in all states (about 1 minute) and prints the API key to sign in to the dashboard.
+It creates one merchant and 24 payments in all states (about 1 minute) and prints an email and password to sign in to the dashboard, and the merchant's API key.
 
 ## 8c. Integration tests on real PostgreSQL and Kafka
 
@@ -382,6 +382,7 @@ What protects what, and what does not (the honest version):
 | Gateway | Throws away any `X-Merchant-Id` the caller sends, checks the API key, sets the trusted id itself. Keys are stored as SHA-256 hashes and shown once. Per-merchant rate limit in **Redis** (shared by every gateway replica; if Redis is down it lets requests through rather than stopping payments). Adds `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`. |
 | Service to service | Every service refuses a request without the shared `X-Internal-Token` (checked in constant time; `/actuator/**` stays open for health checks and Prometheus). Only the gateway and settlement send it. So someone who reaches a service port on the network still cannot pretend to be a merchant. |
 | Network | In Docker, Postgres, Kafka, Prometheus, Grafana, Jaeger, the ledger and settlement listen on `127.0.0.1` only; just the gateway (8080) and dashboard (5173) are public. CI fails if a new port is published on all interfaces. |
+| Dashboard sign-in | Email and password. Passwords are stored as salted PBKDF2-SHA256 (600,000 rounds). The browser gets a random 256-bit token in an `HttpOnly`, `SameSite=Strict` cookie, so page scripts cannot read it; the database keeps only its SHA-256, and signing out ends the session on the server. Five wrong passwords lock the account for 15 minutes, and an unknown email and a wrong password get the same answer. Browser calls that change data must send `X-Requested-With`, which another site cannot add (CSRF). The services behind the gateway never see the cookie. |
 | Dashboard | nginx sends a strict Content-Security-Policy (scripts only from its own origin, no framing, API calls only to itself) plus `nosniff` and `no-referrer`. |
 | Webhooks | HMAC-signed deliveries and an SSRF validator that refuses private addresses. |
 
@@ -390,8 +391,8 @@ dev defaults (`dev-internal-token`, `paygrid`, `admin`), fine on your laptop and
 values live in the `paygrid-internal` and `paygrid-db` Secrets, marked dev-only; create them outside git in a real cluster.
 When running services straight from Maven there is no token, so the check is off.
 
-Not done, on purpose: the dashboard still keeps the API key in `sessionStorage` (a proper login needs merchant user accounts, which
-is a feature of its own; the CSP limits what an injected script could do), Kafka and Postgres inside the Docker network use plain
+Not done, on purpose: no password reset or email check, no two-factor sign-in, one login per merchant, merchants created before this
+feature (API only) have no password, Kafka and Postgres inside the Docker network use plain
 passwords and no TLS, and there are no Kubernetes NetworkPolicies. The API is documented in [`docs/openapi.yaml`](docs/openapi.yaml)
 (paste it into https://editor.swagger.io).
 
@@ -421,7 +422,7 @@ docker compose -f infra/docker-compose.full.yml --profile full --profile observa
 To see the leader lease, run two payment instances on different ports (`-Dserver.port=8092`) and watch `paygrid_outbox_leader`.
 
 ## 9c. Merchant dashboard
-A React app in `ui/` (sign in with an API key, payments ledger with a detail panel, payouts, disputes with a form to send evidence, webhooks).
+A React app in `ui/` (sign in with an email and a password, payments ledger with a detail panel, payouts, disputes with a form to send evidence, webhooks).
 ```
 cd ui
 npm install
@@ -429,10 +430,16 @@ npm run dev                  (http://localhost:5173, forwards /api to the gatewa
 npm test
 ```
 Or in Docker: the `ui` service in the full compose file serves it on http://localhost:5173.
-No backend running? `npm run stub` starts a fake gateway on 8090 (sign in with `pg_live_demo`);
+No backend running? `npm run stub` starts a fake gateway on 8090 (sign in with `demo@example.com` and `demo-password-123`);
 then run `set API_TARGET=http://localhost:8090 && npm run dev`.
 The gateway also answers CORS for `paygrid.gateway.cors-allowed-origins` (default `http://localhost:5173`),
-for a dashboard hosted on another origin. The API key is kept in sessionStorage, so it is gone when the tab closes.
+for API clients on another origin. The dashboard itself must be served from the same origin as `/api` (nginx and the Vite proxy do this), because its session cookie is never sent across origins. Behind HTTPS set `PAYGRID_AUTH_COOKIE_SECURE=true` on merchant-service so the cookie is marked `Secure`.
+
+Create an account in the dashboard, or with the API (the password is optional; without one the merchant can only use its API key):
+```
+curl -X POST http://localhost:8080/api/v1/merchants -H "Content-Type: application/json" -d "{\"name\":\"Acme\",\"email\":\"you@example.com\",\"password\":\"a long password here\"}"
+```
+The design is in [ADR 0009](docs/adr/0009-dashboard-login.md).
 
 ## 10. CI
 `.github/workflows/ci.yml` runs on every push and pull request: all tests (`mvn verify`, no Docker needed), validation of the
@@ -454,6 +461,7 @@ compose, Kubernetes and OpenAPI files, a check that no internal port is public, 
 13. Architecture diagrams and a demo script (done)
 14. Payouts in the merchant dashboard (done)
 15. Disputes (chargebacks) in the ledger (done)
-16. Disputes page in the dashboard (done)  <- you are here
+16. Disputes page in the dashboard (done)
+17. Merchant login with email and password (done)  <- you are here
 
-Ideas for later: user accounts and a real login for the dashboard, an operator console, a chargeback fee and recovering what a merchant owes from its future sales.
+Ideas for later: password reset and two-factor sign-in, more than one user per merchant, an operator console, a chargeback fee and recovering what a merchant owes from its future sales.

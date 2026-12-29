@@ -11,3 +11,4 @@ infra/.env
 .env
 key.txt
 ids.txt
+login.txt

@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from 'react';
-import { session } from './api.js';
+import React, { useCallback, useEffect, useState } from 'react';
+import { api } from './api.js';
 import Login from './Login.jsx';
 import Payments from './Payments.jsx';
 import Webhooks from './Webhooks.jsx';
@@ -7,11 +7,16 @@ import Payouts from './Payouts.jsx';
 import Disputes from './Disputes.jsx';
 
 export default function App() {
-  const [signedIn, setSignedIn] = useState(() => Boolean(session.get()));
+  const [signedIn, setSignedIn] = useState(null);   // null while we ask the server whether the cookie is still good
   const [view, setView] = useState('payments');
 
-  const signOut = useCallback(() => { session.clear(); setView('payments'); setSignedIn(false); }, []);
+  useEffect(() => { api.me().then(() => setSignedIn(true), () => setSignedIn(false)); }, []);
 
+  const signOut = useCallback(() => {
+    api.logout().catch(() => {}).finally(() => { setView('payments'); setSignedIn(false); });
+  }, []);
+
+  if (signedIn === null) return <div className="login" aria-busy="true"><p className="hint">Loading…</p></div>;
   if (!signedIn) return <Login onDone={() => setSignedIn(true)} />;
 
   return (

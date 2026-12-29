@@ -34,6 +34,11 @@ public class RouteConfig {
                         .filters(f -> f.circuitBreaker(c -> c.setName("merchants")
                                 .setFallbackUri("forward:/fallback/merchants")))
                         .uri(props.merchantServiceUrl()))
+                // dashboard sign-in: login is public (rate limited per IP), logout and "me" need a session
+                .route("auth", r -> r.path("/api/v1/auth/**")
+                        .filters(f -> f.circuitBreaker(c -> c.setName("auth")
+                                .setFallbackUri("forward:/fallback/auth")))
+                        .uri(props.merchantServiceUrl()))
                 .route("payments", r -> r.path("/api/v1/payments/**")
                         .filters(f -> f.circuitBreaker(c -> c.setName("payments")
                                 .setFallbackUri("forward:/fallback/payments")))

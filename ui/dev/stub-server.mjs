@@ -6,8 +6,11 @@ import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 
 const PORT = Number(process.env.PORT || 8090);
-const DEMO_KEY = 'pg_live_demo';
-const keys = new Set([DEMO_KEY]);
+const DEMO_EMAIL = 'demo@example.com';
+const DEMO_PASSWORD = 'demo-password-123';
+const sessions = new Set();
+const accounts = new Map([[DEMO_EMAIL, DEMO_PASSWORD]]);
+const cookieOf = (req) => (req.headers.cookie || '').split(';').map((c) => c.trim()).find((c) => c.startsWith('paygrid_session='))?.slice(16);
 const merchantId = randomUUID();
 const payments = [];
 const events = new Map();
@@ -100,19 +103,35 @@ const server = http.createServer(async (req, res) => {
   const delay = Number(process.env.DELAY_MS || 0);
   if (delay) await new Promise((r) => setTimeout(r, delay));
 
+  const merchantView = (name, email) => ({ id: merchantId, name, email, apiKeyPrefix: 'pg_live_demo', status: 'ACTIVE', rateLimitPerSec: 50 });
+
   if (req.method === 'POST' && path === '/api/v1/merchants') {
     const b = await readBody(req);
     if (!b.name || !b.email) return err(res, 400, 'VALIDATION_FAILED', 'name and email are required');
-    if (b.email === 'taken@example.com') return err(res, 409, 'EMAIL_TAKEN', 'A merchant with this email already exists');
+    if (b.password && b.password.length < 10) return err(res, 400, 'VALIDATION_FAILED', 'password: size must be between 10 and 128');
+    if (b.email === 'taken@example.com' || accounts.has(b.email.toLowerCase())) return err(res, 409, 'EMAIL_TAKEN', 'A merchant with this email already exists');
+    if (b.password) accounts.set(b.email.toLowerCase(), b.password);
     const key = `pg_live_${randomUUID().replace(/-/g, '')}`;
-    keys.add(key);
-    return send(res, 201, { merchant: { id: merchantId, name: b.name, email: b.email, apiKeyPrefix: key.slice(0, 12), status: 'ACTIVE', rateLimitPerSec: 50 }, apiKey: key });
+    return send(res, 201, { merchant: { ...merchantView(b.name, b.email), apiKeyPrefix: key.slice(0, 12) }, apiKey: key });
+  }
+  if (req.method === 'POST' && path === '/api/v1/auth/login') {
+    const b = await readBody(req);
+    if (accounts.get(String(b.email || '').toLowerCase()) !== b.password) return err(res, 401, 'INVALID_CREDENTIALS', 'Wrong email or password');
+    const token = randomUUID();
+    sessions.add(token);
+    return send(res, 200, merchantView('Demo Store', b.email), { 'Set-Cookie': `paygrid_session=${token}; HttpOnly; SameSite=Strict; Path=/` });
   }
 
-  const auth = req.headers.authorization || '';
-  const key = auth.startsWith('Bearer ') ? auth.slice(7) : req.headers['x-api-key'];
-  if (!key) return err(res, 401, 'MISSING_API_KEY', 'Send your API key as a Bearer token');
-  if (!keys.has(key)) return err(res, 401, 'INVALID_API_KEY', 'API key not recognised');
+  // everything below needs a signed-in session cookie, sent with the X-Requested-With header (the real gateway checks both)
+  const session = cookieOf(req);
+  if (!session) return err(res, 401, 'MISSING_API_KEY', 'Sign in to the dashboard');
+  if (!sessions.has(session)) return err(res, 401, 'INVALID_SESSION', 'Sign in again');
+  if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'paygrid-dashboard') return err(res, 403, 'CSRF_CHECK_FAILED', 'Missing X-Requested-With header');
+  if (req.method === 'POST' && path === '/api/v1/auth/logout') {
+    sessions.delete(session);
+    return send(res, 204, undefined, { 'Set-Cookie': 'paygrid_session=; Max-Age=0; Path=/' });
+  }
+  if (req.method === 'GET' && path === '/api/v1/auth/me') return send(res, 200, merchantView('Demo Store', DEMO_EMAIL));
 
   let m;
   if (req.method === 'GET' && path === '/api/v1/payments') {
@@ -199,4 +218,4 @@ const server = http.createServer(async (req, res) => {
 });
 
 seed();
-server.listen(PORT, () => console.log(`PayGrid stub gateway on http://localhost:${PORT}  (sign in with ${DEMO_KEY})`));
+server.listen(PORT, () => console.log(`PayGrid stub gateway on http://localhost:${PORT}  (sign in with ${DEMO_EMAIL} / ${DEMO_PASSWORD})`));

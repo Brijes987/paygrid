@@ -33,7 +33,9 @@ public class CorsConfig {
         cors.setExposedHeaders(List.of("X-Request-Id", "X-RateLimit-Limit", "X-RateLimit-Remaining", "Retry-After",
                 "Idempotent-Replayed"));
         cors.setMaxAge(3600L);
-        // No cookies are used (the API key goes in a header), so credentials stay off.
+        // Credentials stay off: the dashboard's session cookie is only ever sent same-origin (nginx or the dev proxy serve
+        // the UI and /api from one origin), so no other origin can use it. X-Requested-With is deliberately not allowed
+        // here, which is what makes it a CSRF check: a cross-site page cannot send it.
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", cors);
         return new CorsWebFilter(source);

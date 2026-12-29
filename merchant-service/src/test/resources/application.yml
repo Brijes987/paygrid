@@ -13,3 +13,6 @@ spring:
 management:
   tracing:
     enabled: false   # no collector in tests
+paygrid:
+  auth:
+    pbkdf2-iterations: 1000   # real deployments use 600000; the tests do not need to be slow

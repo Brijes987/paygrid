@@ -12,16 +12,26 @@ public class MerchantService {
     public record Created(Merchant merchant, String plaintextApiKey) {}
 
     private final MerchantRepository repo;
+    private final MerchantUserRepository users;
+    private final PasswordHasher hasher;
 
-    public MerchantService(MerchantRepository repo) { this.repo = repo; }
+    public MerchantService(MerchantRepository repo, MerchantUserRepository users, PasswordHasher hasher) {
+        this.repo = repo;
+        this.users = users;
+        this.hasher = hasher;
+    }
 
     @Transactional
-    public Created register(String name, String email, String webhookUrl) {
-        if (repo.existsByEmail(email)) {
+    public Created register(String name, String email, String webhookUrl, String password) {
+        String loginEmail = AuthService.normalize(email);
+        if (repo.existsByEmail(email) || users.existsByEmail(loginEmail)) {
             throw PayGridException.conflict("EMAIL_TAKEN", "A merchant with this email already exists");
         }
         String key = ApiKeys.generate();
         Merchant m = repo.save(new Merchant(name, email, ApiKeys.hash(key), ApiKeys.displayPrefix(key), webhookUrl));
+        if (password != null) {
+            users.save(new MerchantUser(m.getId(), loginEmail, hasher.hash(password)));
+        }
         return new Created(m, key);
     }
 

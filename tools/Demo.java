@@ -21,25 +21,28 @@ public class Demo {
             .connectTimeout(Duration.ofSeconds(5)).build();
     static final Pattern ID = Pattern.compile("\"id\"\\s*:\\s*\"([0-9a-fA-F-]{36})\"");
     static final Pattern MERCHANT = Pattern.compile("\"merchantId\"\\s*:\\s*\"([0-9a-fA-F-]{36})\"");
+    static final String PASSWORD = "demo-password-123";   // the demo merchant can also sign in to the dashboard
     static final Pattern KEY = Pattern.compile("\"apiKey\"\\s*:\\s*\"([^\"]+)\"");
 
     public static void main(String[] args) throws Exception {
-        String gateway = "http://localhost:8080", keyFile = null, idsFile = null;
+        String gateway = "http://localhost:8080", keyFile = null, idsFile = null, loginFile = null;
         for (int i = 0; i + 1 < args.length; i += 2) {
             if (args[i].equals("--gateway")) gateway = args[i + 1];
             if (args[i].equals("--key-file")) keyFile = args[i + 1];
             if (args[i].equals("--ids-file")) idsFile = args[i + 1];
+            if (args[i].equals("--login-file")) loginFile = args[i + 1];
         }
         String run = Long.toString(System.currentTimeMillis(), 36);
 
         HttpResponse<String> reg = call("POST", gateway + "/api/v1/merchants", null, null,
-                "{\"name\":\"Demo Store " + run + "\",\"email\":\"demo-" + run + "@example.com\"}");
+                "{\"name\":\"Demo Store " + run + "\",\"email\":\"demo-" + run + "@example.com\",\"password\":\"" + PASSWORD + "\"}");
         Matcher key = KEY.matcher(reg.body());
         if (reg.statusCode() != 201 || !key.find()) {
             System.out.println("Could not register a merchant (HTTP " + reg.statusCode() + "): " + reg.body());
             System.exit(1);
         }
         String apiKey = key.group(1);
+        if (loginFile != null) java.nio.file.Files.writeString(java.nio.file.Path.of(loginFile), "demo-" + run + "@example.com " + PASSWORD);   // for scripts (screenshots)
         if (keyFile != null) java.nio.file.Files.writeString(java.nio.file.Path.of(keyFile), apiKey);   // for scripts (screenshots)
 
         String[] what = {"Annual plan", "Order #1042", "Workshop seat", "Starter kit", "Invoice 2026-11", "Top-up", "Gift card", "Coffee subscription"};
@@ -68,7 +71,7 @@ public class Demo {
             Thread.sleep(2000);
         }
         if (idsFile != null) java.nio.file.Files.writeString(java.nio.file.Path.of(idsFile), captured.toString());
-        System.out.println("\nDone. Sign in to the dashboard with this API key (shown only once):\n\n  " + apiKey + "\n");
+        System.out.println("\nDone. Sign in to the dashboard with:\n\n  email     demo-" + run + "@example.com\n  password  " + PASSWORD + "\n\nYour API key for calling the API from code (shown only once):\n\n  " + apiKey + "\n");
     }
 
     static HttpResponse<String> call(String method, String url, String key, String idem, String body) throws Exception {

@@ -1,6 +1,6 @@
 // Takes the README screenshots: dashboard, payment detail, payouts, disputes, Grafana, Jaeger. Each one is tried on its own, so a failure
 // in one does not lose the others.
-//   node capture.cjs --key pg_live_... --out ../../docs/images [--ui http://localhost:5173] [--grafana http://localhost:3000] [--jaeger http://localhost:16686]
+//   node capture.cjs --email you@example.com --password ... --out ../../docs/images [--ui http://localhost:5173] [--grafana http://localhost:3000] [--jaeger http://localhost:16686]
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -25,7 +25,8 @@ async function attempt(name, fn) {
 
   await attempt('dashboard.png', async () => {
     await page.goto(ui);
-    await page.fill('#key', opt.key);
+    await page.fill('#email', opt.email);
+    await page.fill('#password', opt.password);
     await page.click('button.primary');
     await page.waitForSelector('.row.item', { timeout: 30000 });
     await page.waitForTimeout(500);

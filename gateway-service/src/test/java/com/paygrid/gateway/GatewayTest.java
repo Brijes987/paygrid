@@ -29,6 +29,7 @@ class GatewayTest {
 
     static final Map<String, AtomicInteger> authCalls = new ConcurrentHashMap<>();
     static final Pattern API_KEY = Pattern.compile("\"apiKey\"\\s*:\\s*\"([^\"]+)\"");
+    static final Pattern TOKEN = Pattern.compile("\"token\"\\s*:\\s*\"([^\"]+)\"");
 
     static final StubServer merchants = new StubServer(GatewayTest::merchantHandler);
     static final StubServer payments = new StubServer(GatewayTest::paymentHandler);
@@ -56,6 +57,25 @@ class GatewayTest {
                 default -> new StubServer.Response(401, "{\"code\":\"INVALID_API_KEY\"}");
             };
         }
+        if (r.path().equals("/api/v1/merchants/internal/session")) {
+            Matcher m = TOKEN.matcher(r.body());
+            String token = m.find() ? m.group(1) : "";
+            authCalls.computeIfAbsent("session:" + token, k -> new AtomicInteger()).incrementAndGet();
+            return switch (token) {
+                case "good-session", "logout-session" -> new StubServer.Response(200, view(MID, 50));
+                case "other-session" -> new StubServer.Response(200, view(OTHER, 50));
+                default -> new StubServer.Response(401, "{\"code\":\"INVALID_SESSION\"}");
+            };
+        }
+        if (r.path().equals("/api/v1/auth/login")) {
+            return new StubServer.Response(200, view(MID, 50));
+        }
+        if (r.path().equals("/api/v1/auth/logout")) {
+            return new StubServer.Response(204, "");
+        }
+        if (r.path().equals("/api/v1/auth/me")) {
+            return new StubServer.Response(200, view(r.headers().get("x-merchant-id"), 50));
+        }
         if (r.method().equals("POST") && r.path().equals("/api/v1/merchants")) {
             return new StubServer.Response(201, "{\"merchant\":" + view(MID, 50) + ",\"apiKey\":\"pg_live_new\"}");
         }
@@ -71,6 +91,7 @@ class GatewayTest {
         return new StubServer.Response(200, "{\"merchantIdSeen\":" + (seen == null ? "null" : "\"" + seen + "\"")
                 + ",\"idempotencyKey\":" + (idem == null ? "null" : "\"" + idem + "\"")
                 + ",\"requestIdSeen\":" + (r.headers().get("x-request-id") != null)
+                + ",\"cookieSeen\":" + (r.headers().get("cookie") != null)
                 + ",\"internalTokenSeen\":" + ("test-internal-token".equals(r.headers().get("x-internal-token"))) + "}");
     }
 
@@ -177,6 +198,80 @@ class GatewayTest {
                 .exchange().expectStatus().isNotFound();
         web.post().uri("/api/v1/ledger/disputes").header("X-Api-Key", "pg_live_good")
                 .exchange().expectStatus().isNotFound();
+    }
+
+    @Test
+    void aSignedInBrowserIsAuthenticatedByItsCookie() {
+        web.get().uri("/api/v1/payments").cookie("paygrid_session", "good-session").exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.merchantIdSeen").isEqualTo(MID)
+                .jsonPath("$.internalTokenSeen").isEqualTo(true)
+                .jsonPath("$.cookieSeen").isEqualTo(false);   // services other than sign-in never see the cookie
+    }
+
+    @Test
+    void aCallerCannotChooseItsIdentityWithACookieEither() {
+        web.get().uri("/api/v1/payments").cookie("paygrid_session", "good-session")
+                .header("X-Merchant-Id", OTHER).exchange()
+                .expectStatus().isOk()
+                .expectBody().jsonPath("$.merchantIdSeen").isEqualTo(MID);
+    }
+
+    @Test
+    void anUnknownOrExpiredSessionIs401() {
+        web.get().uri("/api/v1/payments").cookie("paygrid_session", "stale-session").exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody().jsonPath("$.code").isEqualTo("INVALID_SESSION");
+    }
+
+    @Test
+    void changingDataWithOnlyACookieNeedsTheCsrfHeader() {
+        web.post().uri("/api/v1/payments").cookie("paygrid_session", "good-session")
+                .contentType(MediaType.APPLICATION_JSON).bodyValue("{}").exchange()
+                .expectStatus().isForbidden()
+                .expectBody().jsonPath("$.code").isEqualTo("CSRF_CHECK_FAILED");
+        web.post().uri("/api/v1/payments").cookie("paygrid_session", "good-session")
+                .header("X-Requested-With", "paygrid-dashboard")
+                .contentType(MediaType.APPLICATION_JSON).bodyValue("{}").exchange()
+                .expectStatus().isOk();
+        // an API key is sent on purpose in a header, so no extra header is needed
+        web.post().uri("/api/v1/payments").header("Authorization", "Bearer pg_live_good")
+                .contentType(MediaType.APPLICATION_JSON).bodyValue("{}").exchange()
+                .expectStatus().isOk();
+    }
+
+    @Test
+    void loginIsPublicButNeedsTheCsrfHeader() {
+        web.post().uri("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"email\":\"a@b.c\",\"password\":\"whatever-password\"}").exchange()
+                .expectStatus().isForbidden()
+                .expectBody().jsonPath("$.code").isEqualTo("CSRF_CHECK_FAILED");
+        web.post().uri("/api/v1/auth/login").header("X-Requested-With", "paygrid-dashboard")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"email\":\"a@b.c\",\"password\":\"whatever-password\"}").exchange()
+                .expectStatus().isOk();
+    }
+
+    @Test
+    void meAndLogoutNeedASessionAndMeIsAnsweredForTheSessionsMerchant() {
+        web.get().uri("/api/v1/auth/me").exchange().expectStatus().isUnauthorized();
+        web.get().uri("/api/v1/auth/me").cookie("paygrid_session", "good-session").exchange()
+                .expectStatus().isOk()
+                .expectBody().jsonPath("$.id").isEqualTo(MID);
+    }
+
+    @Test
+    void signingOutTakesEffectAtOnceEvenThoughSessionsAreCachedBriefly() {
+        web.get().uri("/api/v1/payments").cookie("paygrid_session", "logout-session").exchange().expectStatus().isOk();
+        web.get().uri("/api/v1/payments").cookie("paygrid_session", "logout-session").exchange().expectStatus().isOk();
+        assertThat(authCalls.get("session:logout-session").get()).isEqualTo(1);   // the second one came from the cache
+
+        web.post().uri("/api/v1/auth/logout").cookie("paygrid_session", "logout-session")
+                .header("X-Requested-With", "paygrid-dashboard").exchange().expectStatus().isNoContent();
+        web.get().uri("/api/v1/payments").cookie("paygrid_session", "logout-session").exchange().expectStatus().isOk();
+
+        assertThat(authCalls.get("session:logout-session").get()).isEqualTo(2);   // asked again after the sign out
     }
 
     @Test

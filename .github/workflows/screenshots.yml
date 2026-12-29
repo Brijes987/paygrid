@@ -30,7 +30,7 @@ jobs:
           prometheus grafana jaeger
 
       - name: Fill it with sample data
-        run: java tools/Demo.java --key-file key.txt --ids-file ids.txt
+        run: java tools/Demo.java --key-file key.txt --ids-file ids.txt --login-file login.txt
 
       - name: Let Prometheus collect a few samples
         run: sleep 60
@@ -67,7 +67,7 @@ jobs:
           npm init -y > /dev/null
           npm install playwright@1.49.0
           npx playwright install --with-deps chromium
-          node capture.cjs --key "$(cat ../../key.txt)" --out ../../docs/images
+          node capture.cjs --email "$(cut -d' ' -f1 ../../login.txt)" --password "$(cut -d' ' -f2 ../../login.txt)" --out ../../docs/images
 
       - name: Grafana and ledger logs
         if: always()

@@ -24,11 +24,11 @@ Before the call (takes several minutes the first time):
 docker compose -f infra\docker-compose.full.yml --profile full up -d --build
 java tools\Demo.java
 ```
-`Demo.java` prints an API key and fills the system with 24 payments. Open http://localhost:5173 and sign in with that key.
+`Demo.java` prints an email and password, and an API key, and fills the system with 24 payments. Open http://localhost:5173 and sign in with the email and password.
 
 | Min | Do | Say |
 |---|---|---|
-| 0:00 | Dashboard | "A merchant sees payments by status. Everything here goes through the gateway with an API key." |
+| 0:00 | Dashboard | "A merchant signs in with an email and password. The session is an HttpOnly cookie, so no script in the page can read it. Every call goes through the gateway." |
 | 0:45 | Click a captured payment | "The timeline shows the ledger note. I never called the ledger: Kafka carried the event." |
 | 1:30 | Terminal: same `Idempotency-Key` twice (below) | "A retry returns the same payment instead of charging twice." |
 | 2:15 | Terminal: no key, wrong key, own `X-Merchant-Id` | "The gateway ignores any identity the caller claims." |
@@ -36,7 +36,7 @@ java tools\Demo.java
 | 3:30 | `java tools\ChaosTest.java` (about 1 minute) | "I stop the ledger, capture payments, bring it back. Balance exact, one entry each." |
 | 4:30 | Jaeger at http://localhost:16686 | "Here is the same request across the services." |
 
-Commands (replace `KEY` with the API key that `Demo.java` printed):
+Commands (replace `KEY` with the API key that `Demo.java` printed; servers use the key, the dashboard uses the cookie):
 ```
 curl -X POST http://localhost:8080/api/v1/payments -H "Authorization: Bearer KEY" -H "Idempotency-Key: demo-1" -H "Content-Type: application/json" -d "{\"amount\":49900,\"currency\":\"INR\"}"
 curl -X POST http://localhost:8080/api/v1/payments -H "Authorization: Bearer KEY" -H "Idempotency-Key: demo-1" -H "Content-Type: application/json" -d "{\"amount\":49900,\"currency\":\"INR\"}" -i

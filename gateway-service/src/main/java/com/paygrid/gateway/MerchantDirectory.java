@@ -29,6 +29,7 @@ public class MerchantDirectory {
 
     private final WebClient client;
     private final long ttlNanos;
+    private final long sessionTtlNanos;
     private final ConcurrentHashMap<String, Cached> cache = new ConcurrentHashMap<>();
 
     public MerchantDirectory(WebClient.Builder builder, GatewayProperties props) {
@@ -38,18 +39,35 @@ public class MerchantDirectory {
         }
         this.client = b.build();
         this.ttlNanos = props.authCacheTtl().toNanos();
+        this.sessionTtlNanos = props.sessionCacheTtl().toNanos();
     }
 
     public Mono<MerchantIdentity> resolve(String apiKey) {
-        String cacheKey = sha256(apiKey);
+        return lookup("key:" + sha256(apiKey), "/api/v1/merchants/internal/authenticate", Map.of("apiKey", apiKey),
+                ttlNanos, "INVALID_API_KEY", "Invalid API key");
+    }
+
+    /** A dashboard session cookie instead of an API key. */
+    public Mono<MerchantIdentity> resolveSession(String sessionToken) {
+        return lookup("session:" + sha256(sessionToken), "/api/v1/merchants/internal/session", Map.of("token", sessionToken),
+                sessionTtlNanos, "INVALID_SESSION", "Sign in again");
+    }
+
+    /** Signing out through this gateway takes effect at once here (other gateway instances wait for the short TTL). */
+    public void forgetSession(String sessionToken) {
+        cache.remove("session:" + sha256(sessionToken));
+    }
+
+    private Mono<MerchantIdentity> lookup(String cacheKey, String uri, Map<String, String> body, long ttl,
+                                          String unauthorizedCode, String unauthorizedMessage) {
         Cached hit = cache.get(cacheKey);
         if (hit != null && hit.expiresAtNanos() > System.nanoTime()) {
             return Mono.just(hit.identity());
         }
         return client.post()
-                .uri("/api/v1/merchants/internal/authenticate")
+                .uri(uri)
                 .contentType(MediaType.APPLICATION_JSON)
-                .bodyValue(Map.of("apiKey", apiKey))
+                .bodyValue(body)
                 .exchangeToMono(resp -> {
                     int status = resp.statusCode().value();
                     if (resp.statusCode().is2xxSuccessful()) {
@@ -57,7 +75,7 @@ public class MerchantDirectory {
                     }
                     Mono<MerchantIdentity> failure;
                     if (status == 401) {
-                        failure = Mono.error(new GatewayException(401, "INVALID_API_KEY", "Invalid API key"));
+                        failure = Mono.error(new GatewayException(401, unauthorizedCode, unauthorizedMessage));
                     } else if (status == 403) {
                         failure = Mono.error(new GatewayException(403, "MERCHANT_SUSPENDED", "Merchant is suspended"));
                     } else {
@@ -67,17 +85,17 @@ public class MerchantDirectory {
                     return resp.releaseBody().then(failure);
                 })
                 .timeout(Duration.ofSeconds(3))
-                .doOnNext(identity -> remember(cacheKey, identity))
+                .doOnNext(identity -> remember(cacheKey, identity, ttl))
                 .onErrorMap(e -> !(e instanceof GatewayException),
                         e -> new GatewayException(503, "AUTH_UNAVAILABLE", "Authentication is temporarily unavailable"));
     }
 
-    private void remember(String cacheKey, MerchantIdentity identity) {
+    private void remember(String cacheKey, MerchantIdentity identity, long ttl) {
         long now = System.nanoTime();
         if (cache.size() > MAX_CACHE_ENTRIES) {
             cache.values().removeIf(c -> c.expiresAtNanos() < now);
         }
-        cache.put(cacheKey, new Cached(identity, now + ttlNanos));
+        cache.put(cacheKey, new Cached(identity, now + ttl));
     }
 
     private static String sha256(String value) {

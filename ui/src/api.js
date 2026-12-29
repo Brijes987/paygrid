@@ -1,12 +1,7 @@
-// All calls go through the gateway. The API key lives in sessionStorage only (gone when the tab closes).
+// All calls go through the gateway. Signing in sets an HttpOnly session cookie that page scripts cannot read, so there is
+// nothing secret to keep in the browser's storage. Every call also sends X-Requested-With, which the gateway requires for
+// cookie-authenticated requests (a cross-site page cannot add it).
 const BASE = import.meta.env.VITE_API_URL ?? '';
-const KEY = 'paygrid.apiKey';
-
-export const session = {
-  get() { try { return sessionStorage.getItem(KEY); } catch { return null; } },
-  set(k) { try { sessionStorage.setItem(KEY, k); } catch { /* private mode: stays signed in until reload */ } },
-  clear() { try { sessionStorage.removeItem(KEY); } catch { /* nothing to clear */ } }
-};
 
 export class ApiError extends Error {
   constructor(status, code, message, retryAfter) {
@@ -17,14 +12,14 @@ export class ApiError extends Error {
   }
 }
 
-async function request(method, path, { body, key, headers } = {}) {
-  const apiKey = key ?? session.get();
+async function request(method, path, { body, headers } = {}) {
   let res;
   try {
     res = await fetch(BASE + path, {
       method,
+      credentials: 'same-origin',
       headers: {
-        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+        'X-Requested-With': 'paygrid-dashboard',
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...headers
       },
@@ -44,15 +39,18 @@ async function request(method, path, { body, key, headers } = {}) {
 }
 
 function friendly(status, data) {
-  if (status === 401) return 'That API key was not recognised.';
+  if (data?.code === 'INVALID_CREDENTIALS' || data?.code === 'TOO_MANY_ATTEMPTS') return data.message;
+  if (status === 401) return 'You are signed out. Sign in again.';
   if (status === 429) return 'Too many requests. Wait a moment and try again.';
   if (status === 503) return 'A backend service is not responding. Try again in a few seconds.';
   return data?.message ?? `Request failed (${status}).`;
 }
 
 export const api = {
-  register: (name, email) => request('POST', '/api/v1/merchants', { body: { name, email }, key: '' }),
-  checkKey: (key) => request('GET', '/api/v1/payments?size=1', { key }),
+  signUp: (name, email, password) => request('POST', '/api/v1/merchants', { body: { name, email, password } }),
+  login: (email, password) => request('POST', '/api/v1/auth/login', { body: { email, password } }),
+  logout: () => request('POST', '/api/v1/auth/logout'),
+  me: () => request('GET', '/api/v1/auth/me'),
   listPayments: ({ status, page = 0, size = 20 }) =>
     request('GET', `/api/v1/payments?page=${page}&size=${size}${status ? `&status=${status}` : ''}`),
   countByStatus: async (statuses) => {
