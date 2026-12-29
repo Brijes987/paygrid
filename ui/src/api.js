@@ -76,5 +76,7 @@ export const api = {
   deliveries: (status) => request('GET', `/api/v1/webhooks/deliveries?size=50${status ? `&status=${status}` : ''}`),
   payoutSummary: (currency = 'INR') => request('GET', `/api/v1/payouts/summary?currency=${currency}`),
   payouts: (status) => request('GET', `/api/v1/payouts?size=50${status ? `&status=${status}` : ''}`),
+  disputes: () => request('GET', '/api/v1/disputes?size=100'),
+  sendEvidence: (id, text) => request('POST', `/api/v1/disputes/${id}/evidence`, { body: { text } }),
   redeliver: (id) => request('POST', `/api/v1/webhooks/deliveries/${id}/redeliver`)
 };

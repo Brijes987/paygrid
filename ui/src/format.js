@@ -94,3 +94,44 @@ export function balanceNote(summary) {
   }
   return 'This is included in your next daily payout.';
 }
+
+export const DISPUTE_LABEL = {
+  NEEDS_RESPONSE: 'Needs your response', UNDER_REVIEW: 'Under review', WON: 'You won', LOST: 'You lost'
+};
+
+export const DISPUTE_REASON = {
+  FRAUDULENT: 'The customer says they did not make this payment',
+  PRODUCT_NOT_RECEIVED: 'The customer says the product did not arrive',
+  DUPLICATE: 'The customer says they were charged twice',
+  OTHER: 'Another reason'
+};
+
+export function disputeTone(status) {
+  switch (status) {
+    case 'WON': return 's-captured';
+    case 'LOST': return 's-failed';
+    case 'NEEDS_RESPONSE': return 's-authorized';
+    default: return 's-created';
+  }
+}
+
+/** Money on hold: the sum of the open disputes, one entry per currency. */
+export function heldTotals(disputes) {
+  const totals = new Map();
+  for (const d of disputes) {
+    if (d.status === 'NEEDS_RESPONSE' || d.status === 'UNDER_REVIEW') {
+      totals.set(d.currency, (totals.get(d.currency) ?? 0) + d.amount);
+    }
+  }
+  return [...totals].map(([currency, amount]) => ({ currency, amount }));
+}
+
+/** One plain sentence on what happened to the money. */
+export function disputeNote(d) {
+  const money = formatMoney(d.amount, d.currency);
+  switch (d.status) {
+    case 'WON': return `${money} was returned to your balance.`;
+    case 'LOST': return `${money} went back to the customer.`;
+    default: return `${money} is on hold until this is decided.`;
+  }
+}

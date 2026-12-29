@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceNote, buildTrack, formatMoney, nextActions, pageLabel, payoutTone, toMinorUnits } from './format.js';
+import { balanceNote, disputeNote, disputeTone, heldTotals, buildTrack, formatMoney, nextActions, pageLabel, payoutTone, toMinorUnits } from './format.js';
 
 describe('money', () => {
   it('formats minor units', () => {
@@ -60,5 +60,30 @@ describe('payouts', () => {
     expect(balanceNote({ ...base, payableBalance: 0 })).toMatch(/Nothing/);
     expect(balanceNote({ ...base, payableBalance: 50 })).toMatch(/wait until they grow/);
     expect(balanceNote({ ...base, payableBalance: 5000 })).toMatch(/next daily payout/);
+  });
+});
+
+describe('disputes', () => {
+  it('colours statuses', () => {
+    expect(disputeTone('WON')).toBe('s-captured');
+    expect(disputeTone('LOST')).toBe('s-failed');
+    expect(disputeTone('NEEDS_RESPONSE')).toBe('s-authorized');
+    expect(disputeTone('UNDER_REVIEW')).toBe('s-created');
+  });
+  it('adds up only the open disputes, per currency', () => {
+    const rows = [
+      { status: 'NEEDS_RESPONSE', currency: 'INR', amount: 30000 },
+      { status: 'UNDER_REVIEW', currency: 'INR', amount: 5000 },
+      { status: 'WON', currency: 'INR', amount: 99999 },
+      { status: 'LOST', currency: 'INR', amount: 99999 },
+      { status: 'NEEDS_RESPONSE', currency: 'USD', amount: 700 }
+    ];
+    expect(heldTotals(rows)).toEqual([{ currency: 'INR', amount: 35000 }, { currency: 'USD', amount: 700 }]);
+    expect(heldTotals([])).toEqual([]);
+  });
+  it('says what happened to the money', () => {
+    expect(disputeNote({ status: 'WON', currency: 'INR', amount: 30000 })).toMatch(/returned to your balance/);
+    expect(disputeNote({ status: 'LOST', currency: 'INR', amount: 30000 })).toMatch(/went back to the customer/);
+    expect(disputeNote({ status: 'NEEDS_RESPONSE', currency: 'INR', amount: 30000 })).toMatch(/on hold/);
   });
 });

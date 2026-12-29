@@ -180,3 +180,19 @@ input.num-in { font-variant-numeric: tabular-nums; }
 .figures b { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
 .row.payout { grid-template-columns: 1fr 200px 140px; }
 @media (max-width: 720px) { .figures { grid-template-columns: 1fr; } .figures > div + div { border-left: 0; border-top: 1px solid var(--rule); } }
+
+.figures.one { grid-template-columns: 1fr; margin-bottom: 20px; }
+.hint.lead { max-width: 62ch; margin: 0 0 20px; }
+.row.dispute { grid-template-columns: 1fr 190px 140px; align-items: start; }
+.row.dispute .what { display: flex; flex-direction: column; gap: 3px; }
+.row.dispute small { color: var(--muted); font-size: 12.5px; }
+.evidence { margin: 0; padding: 10px 14px 14px; border-bottom: 1px solid var(--rule-soft); color: var(--ink); white-space: pre-wrap; }
+.evidence b, .evidence { overflow-wrap: anywhere; }
+.evidence b { display: block; font-weight: 500; color: var(--muted); font-size: 12.5px; margin-bottom: 2px; }
+.respond-open { margin: 0; padding: 0 14px 12px; border-bottom: 1px solid var(--rule-soft); }
+.respond { display: flex; flex-direction: column; gap: 8px; padding: 4px 14px 16px; border-bottom: 1px solid var(--rule-soft); }
+.respond textarea { max-width: 80ch; font: inherit; padding: 8px 10px; border: 1px solid var(--rule); background: #fff; resize: vertical; }
+.respond .hint { margin: 0; }
+.respond > div { display: flex; gap: 12px; align-items: center; }
+@media (max-width: 720px) { .row.dispute { grid-template-columns: 1fr auto; } .row.dispute .status { grid-column: 1; order: 3; } }
+.row.dispute .what > span { white-space: normal; overflow: visible; text-overflow: clip; }

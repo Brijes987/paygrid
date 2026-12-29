@@ -12,7 +12,7 @@ machine, a double-entry ledger, and an event-driven saga (Kafka + Transactional 
 - **Back-office jobs:** Spring Batch payouts (one per merchant, currency and day) and bank reconciliation.
 - **Running it for real:** Docker and Kubernetes, CI on every push, a leader lease so payment and ledger run as several replicas, distributed tracing (OpenTelemetry, Jaeger), business metrics and a Grafana dashboard.
 - **A merchant dashboard** in React (payments, payouts, webhooks), checked in a real browser against a stub backend.
-- **Tests:** over 150 Java unit and API tests, integration tests on real PostgreSQL, Kafka and Redis (Testcontainers), 8 UI unit tests, a failure test that stops the ledger mid-flight, and a load test that checks ledger balances.
+- **Tests:** over 150 Java unit and API tests, integration tests on real PostgreSQL, Kafka and Redis (Testcontainers), 11 UI unit tests, a failure test that stops the ledger mid-flight, and a load test that checks ledger balances.
 
 Not claimed: it has never handled real money or traffic, the bank is simulated, and the limits are listed in `docs/adr/0006` and `0007`.
 
@@ -417,7 +417,7 @@ docker compose -f infra/docker-compose.full.yml --profile full --profile observa
 To see the leader lease, run two payment instances on different ports (`-Dserver.port=8092`) and watch `paygrid_outbox_leader`.
 
 ## 9c. Merchant dashboard
-A React app in `ui/` (sign in with an API key, payments ledger with a detail panel, webhooks).
+A React app in `ui/` (sign in with an API key, payments ledger with a detail panel, payouts, disputes with a form to send evidence, webhooks).
 ```
 cd ui
 npm install
@@ -449,6 +449,7 @@ compose, Kubernetes and OpenAPI files, a check that no internal port is public, 
 12. Security hardening: internal token, closed ports, headers, Redis limiter, OpenAPI (done)
 13. Architecture diagrams and a demo script (done)
 14. Payouts in the merchant dashboard (done)
-15. Disputes (chargebacks) in the ledger (done)  <- you are here
+15. Disputes (chargebacks) in the ledger (done)
+16. Disputes page in the dashboard (done)  <- you are here
 
-Ideas for later: user accounts and a real login for the dashboard, a disputes page in the dashboard, an operator console, a chargeback fee and recovering what a merchant owes from its future sales.
+Ideas for later: user accounts and a real login for the dashboard, an operator console, a chargeback fee and recovering what a merchant owes from its future sales.

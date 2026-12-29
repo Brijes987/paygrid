@@ -72,6 +72,12 @@ const payouts = [
   { id: randomUUID(), currency: 'INR', settlementDate: day(3), amount: 9900, status: 'FAILED', failureReason: 'ledger refused the payout: INSUFFICIENT_FUNDS', sentAt: null, settledAt: null }
 ];
 
+const disputes = [
+  { id: randomUUID(), paymentId: randomUUID(), currency: 'INR', amount: 30000, reason: 'PRODUCT_NOT_RECEIVED', status: 'NEEDS_RESPONSE', evidence: null, openedAt: iso(Date.now() - 86400000), evidenceAt: null, closedAt: null },
+  { id: randomUUID(), paymentId: randomUUID(), currency: 'INR', amount: 12500, reason: 'FRAUDULENT', status: 'UNDER_REVIEW', evidence: 'Delivered on 3 Dec, signed for by the customer.', openedAt: iso(Date.now() - 4 * 86400000), evidenceAt: iso(Date.now() - 3 * 86400000), closedAt: null },
+  { id: randomUUID(), paymentId: randomUUID(), currency: 'INR', amount: 99900, reason: 'DUPLICATE', status: 'WON', evidence: 'Two different orders, invoices attached.', openedAt: iso(Date.now() - 20 * 86400000), evidenceAt: iso(Date.now() - 19 * 86400000), closedAt: iso(Date.now() - 10 * 86400000) }
+];
+
 const ALLOWED = { CREATED: ['AUTHORIZED', 'FAILED'], AUTHORIZED: ['CAPTURED', 'FAILED'], CAPTURED: ['REFUNDED'], FAILED: [], REFUNDED: [] };
 
 function send(res, status, body, headers = {}) {
@@ -172,6 +178,15 @@ const server = http.createServer(async (req, res) => {
     if (!d) return err(res, 404, 'NOT_FOUND', 'Delivery not found');
     d.status = 'PENDING'; d.nextAttemptAt = iso(Date.now() + 5000);
     return send(res, 200, d);
+  }
+  if (req.method === 'GET' && path === '/api/v1/disputes') {
+    return send(res, 200, disputes);
+  }
+  if (req.method === 'POST' && (m = path.match(/^\/api\/v1\/disputes\/([^/]+)\/evidence$/))) {
+    const d = disputes.find((x) => x.id === m[1]);
+    if (!d) return err(res, 404, 'NOT_FOUND', 'Dispute not found');
+    if (d.status !== 'NEEDS_RESPONSE') return err(res, 409, 'EVIDENCE_ALREADY_SUBMITTED', 'Evidence was already sent for this dispute');
+    return readBody(req).then((b) => { d.evidence = b.text; d.status = 'UNDER_REVIEW'; d.evidenceAt = iso(Date.now()); send(res, 200, d); });
   }
   if (req.method === 'GET' && path === '/api/v1/payouts/summary') {
     return send(res, 200, { currency: 'INR', payableBalance: 184250, inTransit: 64000, paidOut: 512300, minimumPayout: 100 });
