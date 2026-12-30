@@ -6,7 +6,7 @@ Pick the version that fits where you are. Both use the same story.
 
 ## Version A: no setup, works on any laptop (browser only)
 
-Open these tabs before the call: the repository README, the Actions tab, and `docs/images/`.
+Open these tabs before you start: the repository README, the Actions tab, and `docs/images/`.
 
 | Min | Show | Say |
 |---|---|---|
@@ -19,7 +19,7 @@ Open these tabs before the call: the repository README, the Actions tab, and `do
 
 ## Version B: live (needs a machine with about 6 GB free for Docker, or run it on a cloud VM)
 
-Before the call (takes several minutes the first time):
+Before the demo (takes several minutes the first time):
 ```
 docker compose -f infra\docker-compose.full.yml --profile full up -d --build
 java tools\Demo.java
@@ -57,4 +57,4 @@ curl http://localhost:8080/api/v1/payments/ID/events -H "Authorization: Bearer K
 A few seconds after the capture, the events end with `compensation: ledger posting failed - CAPTURE_LIMIT_EXCEEDED` and the status is `REFUNDED`.
 
 ## If something goes wrong live
-Say so and move on to Version A's tabs. Interviewers care more about how you handle it than about a perfect run. Never say a screenshot is live.
+Say so and move on to Version A's tabs. How you handle a failure says more than a perfect run. Never present a screenshot as live.
