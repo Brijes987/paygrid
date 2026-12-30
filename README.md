@@ -1,6 +1,7 @@
 # PayGrid - Payment Orchestration & Ledger Platform
 
 [![CI](https://github.com/Brijes987/paygrid/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Brijes987/paygrid/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A multi-service payments backend built with Java 21 and Spring Boot 3: idempotent payment API with a state
 machine, a double-entry ledger, and an event-driven saga (Kafka + Transactional Outbox) that keeps them consistent.
