@@ -463,6 +463,6 @@ compose, Kubernetes and OpenAPI files, a check that no internal port is public, 
 14. Payouts in the merchant dashboard (done)
 15. Disputes (chargebacks) in the ledger (done)
 16. Disputes page in the dashboard (done)
-17. Merchant login with email and password (done)  <- you are here
+17. Merchant login with email and password (done)  
 
 Ideas for later: password reset and two-factor sign-in, more than one user per merchant, an operator console, a chargeback fee and recovering what a merchant owes from its future sales.
